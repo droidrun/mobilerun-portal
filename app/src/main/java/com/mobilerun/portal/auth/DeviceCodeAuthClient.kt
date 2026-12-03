@@ -36,7 +36,8 @@ sealed interface DeviceTokenResult {
 }
 
 sealed interface SessionResult {
-    data object Valid : SessionResult
+    /** The signed-in user and active organization, when get-session returns them. */
+    data class Valid(val userId: String? = null, val ownerId: String? = null) : SessionResult
     data object Invalid : SessionResult
     data object Unavailable : SessionResult
 }
@@ -187,7 +188,12 @@ class DeviceCodeAuthClient(
             if (!response.isSuccessful) return SessionResult.Unavailable
             val raw = response.body?.string()?.trim()
             if (raw.isNullOrBlank() || raw == "null") return SessionResult.Invalid
-            if (JSONObject(raw).optJSONObject("session") == null) SessionResult.Invalid else SessionResult.Valid
+            val json = JSONObject(raw)
+            val session = json.optJSONObject("session") ?: return SessionResult.Invalid
+            SessionResult.Valid(
+                userId = json.optJSONObject("user")?.stringOrNull("id") ?: session.stringOrNull("userId"),
+                ownerId = session.stringOrNull("activeOrganizationId"),
+            )
         }
     } catch (_: IOException) {
         SessionResult.Unavailable
@@ -203,3 +209,6 @@ class DeviceCodeAuthClient(
         })
     }
 }
+
+private fun JSONObject.stringOrNull(key: String): String? =
+    if (isNull(key)) null else optString(key).ifBlank { null }

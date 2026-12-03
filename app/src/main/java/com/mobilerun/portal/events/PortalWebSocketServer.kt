@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.mobilerun.portal.events.model.EventType
 import com.mobilerun.portal.events.model.PortalEvent
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import org.java_websocket.WebSocket
 import org.java_websocket.handshake.ClientHandshake
 import org.java_websocket.server.WebSocketServer
@@ -149,11 +150,16 @@ class PortalWebSocketServer(
 
     override fun onError(conn: WebSocket?, ex: Exception?) {
         Log.e(TAG, "WebSocket Error: ${ex?.message}")
+        // A null connection means the server itself failed, e.g. the port was taken.
+        if (conn == null) {
+            TelemetryEvents.localServerStarted("websocket", port, ConfigManager.DEFAULT_WEBSOCKET_PORT, ok = false)
+        }
         localDeviceEventRelay.unregister(conn)
     }
 
     override fun onStart() {
         Log.i(TAG, "WebSocket Server started on port $port")
+        TelemetryEvents.localServerStarted("websocket", port, ConfigManager.DEFAULT_WEBSOCKET_PORT, ok = true)
         onServerStarted?.invoke()
 
         // Register ourselves with the Hub to receive events

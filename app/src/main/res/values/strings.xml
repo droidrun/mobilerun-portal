@@ -249,6 +249,8 @@
     <string name="sms_permission_phone_numbers">Phone numbers</string>
     <string name="location_label">Share location with Mobilerun cloud</string>
     <string name="location_description">Lets Mobilerun cloud read where this phone is while Portal is connected.</string>
+    <string name="usage_analytics_label">Usage analytics</string>
+    <string name="usage_analytics_description">Sends app usage and crash events to Mobilerun to help improve Portal. Never includes screen content or SMS.</string>
     <string name="location_status_off">Location permission not granted.</string>
     <string name="location_status_foreground">Allowed only while Portal is open. Choose \"Allow all the time\" so the cloud can read it.</string>
     <string name="location_allow">Allow location</string>

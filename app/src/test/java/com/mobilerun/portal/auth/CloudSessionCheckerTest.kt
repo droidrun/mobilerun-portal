@@ -35,7 +35,7 @@ class CloudSessionCheckerTest {
     @Test
     fun validSessionRecordsTheCheck() {
         dueSession()
-        every { client.session("session") } returns SessionResult.Valid
+        every { client.session("session") } returns SessionResult.Valid()
 
         assertTrue(checker().checkIfDue())
 
@@ -71,7 +71,7 @@ class CloudSessionCheckerTest {
     @Test
     fun onlyOneCheckRunsAtATime() {
         dueSession()
-        every { client.session("session") } returns SessionResult.Valid
+        every { client.session("session") } returns SessionResult.Valid()
         val checker = checker(Executor { queued += it })
 
         assertTrue(checker.checkIfDue())
@@ -83,7 +83,7 @@ class CloudSessionCheckerTest {
     @Test
     fun callsAreThrottled() {
         dueSession()
-        every { client.session("session") } returns SessionResult.Valid
+        every { client.session("session") } returns SessionResult.Valid()
         val throttled = CloudSessionChecker(client, config, Executor { it.run() }, { now }, { ended += it }, 60_000)
 
         assertTrue(throttled.checkIfDue())

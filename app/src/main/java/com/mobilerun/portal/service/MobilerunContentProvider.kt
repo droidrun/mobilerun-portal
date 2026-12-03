@@ -31,6 +31,7 @@ import com.mobilerun.portal.taskprompt.PortalTaskLaunchMetadata
 import com.mobilerun.portal.taskprompt.PortalTaskSettings
 import com.mobilerun.portal.taskprompt.PortalTaskTracking
 import com.mobilerun.portal.taskprompt.TaskPromptSettingsConstraints
+import com.mobilerun.portal.telemetry.Telemetry
 import com.mobilerun.portal.triggers.TriggerApi
 import com.mobilerun.portal.triggers.TriggerApiResult
 import org.json.JSONObject
@@ -249,6 +250,27 @@ internal fun buildDeviceAudioStatus(
             put("supported", supported)
         },
     )
+
+internal fun buildTelemetryStatus(): ApiResponse =
+    ApiResponse.RawObject(
+        JSONObject().apply {
+            put("enabled", Telemetry.enabled)
+            put("compiledIn", Telemetry.compiledIn)
+            put("internal", Telemetry.isInternal)
+            put("installId", Telemetry.installId ?: JSONObject.NULL)
+        },
+    )
+
+internal fun handleTelemetryInsert(values: ContentValues?): ApiResponse {
+    val enabled = values?.getAsBoolean("enabled")
+    val internal = values?.getAsBoolean("internal")
+    if (enabled == null && internal == null) {
+        return ApiResponse.Error("Missing required field: enabled or internal")
+    }
+    enabled?.let { Telemetry.enabled = it }
+    internal?.let { Telemetry.internalOverride = it }
+    return ApiResponse.Success("Telemetry enabled=${Telemetry.enabled} internal=${Telemetry.isInternal}")
+}
 
 // Sets the flag only; RECORD_AUDIO is never requested from here.
 internal fun handleDeviceAudioInsert(
@@ -661,6 +683,7 @@ class MobilerunContentProvider : ContentProvider() {
         private const val SMS_GATEWAY = 45
         private const val CLOUD_RECONNECT_AFTER_RESTART = 46
         private const val DEVICE_AUDIO = 47
+        private const val TELEMETRY = 48
 
         private val uriMatcher = UriMatcher(UriMatcher.NO_MATCH).apply {
             addURI(AUTHORITY, "a11y_tree", A11Y_TREE)
@@ -710,6 +733,7 @@ class MobilerunContentProvider : ContentProvider() {
             addURI(AUTHORITY, "sms/send", SMS_SEND)
             addURI(AUTHORITY, "sms/gateway", SMS_GATEWAY)
             addURI(AUTHORITY, "device_audio", DEVICE_AUDIO)
+            addURI(AUTHORITY, "telemetry", TELEMETRY)
         }
     }
 
@@ -811,6 +835,7 @@ class MobilerunContentProvider : ContentProvider() {
                 CLOUD_RECONNECT_AFTER_RESTART -> buildReconnectAfterRestartStatus(configManager)
                 STREAM_SESSION_LIMIT -> buildStreamSessionLimitResponse(configManager)
                 DEVICE_AUDIO -> buildDeviceAudioStatus(configManager, hasRecordAudioPermission(), isDeviceAudioSupported())
+                TELEMETRY -> buildTelemetryStatus()
                 SCREEN_KEEP_AWAKE_STATUS -> ApiResponse.RawObject(
                     KeepAliveController.getStatusJson(context ?: throw IllegalStateException("Provider context unavailable")),
                 )
@@ -1009,6 +1034,10 @@ class MobilerunContentProvider : ContentProvider() {
 
         if (match == CLOUD_RECONNECT_AFTER_RESTART) {
             return responseToResultUri(handleReconnectAfterRestartInsert(configManager, values))
+        }
+
+        if (match == TELEMETRY) {
+            return responseToResultUri(handleTelemetryInsert(values))
         }
 
         if (match == DEVICE_AUDIO) {

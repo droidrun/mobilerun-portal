@@ -253,6 +253,8 @@
     <string name="sms_permission_phone_numbers">전화번호</string>
     <string name="location_label">Mobilerun 클라우드에 위치 공유</string>
     <string name="location_description">Portal이 연결된 동안 Mobilerun 클라우드에서 이 휴대폰의 위치를 읽도록 허용합니다.</string>
+    <string name="usage_analytics_label">사용 분석</string>
+    <string name="usage_analytics_description">Portal 개선을 위해 앱 사용 및 오류 이벤트를 Mobilerun에 보냅니다. 화면 내용이나 SMS는 포함하지 않습니다.</string>
     <string name="location_status_off">위치 권한이 허용되지 않았습니다.</string>
     <string name="location_status_foreground">Portal을 사용 중일 때만 허용됩니다. 클라우드에서 읽으려면 “항상 허용”을 선택하세요.</string>
     <string name="location_allow">위치 허용</string>

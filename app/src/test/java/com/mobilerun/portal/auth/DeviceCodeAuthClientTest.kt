@@ -107,8 +107,18 @@ class DeviceCodeAuthClientTest {
 
     @Test
     fun session_usesGetAndTreatsNullAsSignedOut() {
-        assertEquals(SessionResult.Valid, client(200, """{"session":{"id":"s"},"user":{}}""").session("t"))
-        val request = requests.single()
+        assertEquals(SessionResult.Valid(), client(200, """{"session":{"id":"s"},"user":{}}""").session("t"))
+        assertEquals(
+            SessionResult.Valid(userId = "u1", ownerId = "org1"),
+            client(200, """{"session":{"id":"s","userId":"u0","activeOrganizationId":"org1"},"user":{"id":"u1"}}""")
+                .session("t"),
+        )
+        assertEquals(
+            SessionResult.Valid(userId = "u0", ownerId = null),
+            client(200, """{"session":{"id":"s","userId":"u0","activeOrganizationId":null}}""").session("t"),
+        )
+        assertEquals(3, requests.size)
+        val request = requests.last()
         assertEquals("GET", request.method)
         assertEquals("Bearer t", request.header("Authorization"))
         assertEquals(SessionResult.Invalid, client(200, "null").session("t"))

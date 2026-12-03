@@ -22,6 +22,7 @@ import android.util.Log
 import android.widget.Toast
 import com.mobilerun.portal.BuildConfig
 import com.mobilerun.portal.R
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CompletableFuture
 import com.mobilerun.portal.config.ConfigManager
@@ -1466,6 +1467,7 @@ class WebRtcManager private constructor(private val context: Context) {
                         TAG,
                         "Rejecting primary session $sessionId: max concurrent sessions reached (limit=$sessionLimit secondary=${secondarySessions.keys} reserved=${secondaryReservations.keys})",
                     )
+                    TelemetryEvents.streamRejected("primary", sessionLimit)
                     forgetRejectedStreamRequestLocked(sessionId)
                     throw IllegalStateException("max_concurrent_stream_sessions_reached")
                 }
@@ -1558,6 +1560,7 @@ class WebRtcManager private constructor(private val context: Context) {
                     TAG,
                     "Rejecting secondary session $sessionId: max concurrent sessions reached (limit=$sessionLimit primary=$primarySessionId secondary=${secondarySessions.keys} reserved=${secondaryReservations.keys})",
                 )
+                TelemetryEvents.streamRejected("secondary", sessionLimit)
                 forgetRejectedStreamRequestLocked(sessionId)
                 throw IllegalStateException("max_concurrent_stream_sessions_reached")
             }
@@ -1861,6 +1864,8 @@ class WebRtcManager private constructor(private val context: Context) {
     }
 
     private fun showCloudStreamConnectedToastOnce(streamId: Int) {
+        var role = "primary"
+        var concurrentSessions = 0
         val shouldShow =
             synchronized(streamLock) {
                 if (!isCurrentStreamLocked(streamId) && secondarySessions.values.none { it.streamId == streamId }) {
@@ -1869,10 +1874,13 @@ class WebRtcManager private constructor(private val context: Context) {
                     false
                 } else {
                     connectionToastStreamId = streamId
+                    if (secondarySessions.values.any { it.streamId == streamId }) role = "secondary"
+                    concurrentSessions = (if (peerConnection != null) 1 else 0) + secondarySessions.size
                     true
                 }
             }
         if (!shouldShow) return
+        TelemetryEvents.streamConnected(role, concurrentSessions, isDeviceAudioAllowed())
         mainHandler.post {
             Toast.makeText(context, R.string.stream_cloud_connected_toast, Toast.LENGTH_SHORT).show()
         }

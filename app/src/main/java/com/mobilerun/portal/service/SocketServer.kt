@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.util.Log
 import com.mobilerun.portal.api.ApiHandler
 import com.mobilerun.portal.api.ApiResponse
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import org.json.JSONObject
 import com.mobilerun.portal.config.ConfigManager
 import java.io.InputStream
@@ -78,12 +79,14 @@ class SocketServer(
             }
 
             Log.i(TAG, "Socket server started successfully on port $port")
+            TelemetryEvents.localServerStarted("http", port, ConfigManager.DEFAULT_SOCKET_PORT, ok = true)
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start socket server on port $port", e)
             isRunning.set(false)
             executorService?.shutdownNow()
             executorService = null
+            TelemetryEvents.localServerStarted("http", port, ConfigManager.DEFAULT_SOCKET_PORT, ok = false)
             false
         }
     }

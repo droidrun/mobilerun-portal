@@ -27,6 +27,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.net.Uri
+import com.mobilerun.portal.telemetry.Telemetry
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import org.json.JSONObject
 import androidx.appcompat.app.AlertDialog
 import android.content.ClipboardManager
@@ -1387,6 +1389,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         configManager.clearCloudCredentials()
         configManager.reverseConnectionEnabled = false
         ConnectionStateManager.setState(ConnectionState.DISCONNECTED)
+        TelemetryEvents.signedOut("app")
         refreshCreditsBalance(force = true)
     }
 
@@ -1412,6 +1415,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     private fun completeDeviceSignIn(token: String) {
         val configManager = ConfigManager.getInstance(this)
         configManager.storeCloudSession(token)
+        Telemetry.refreshAccount(token)
         configManager.reverseConnectionEnabled = true
         restartReverseConnectionService()
         refreshCreditsBalance(force = true)
