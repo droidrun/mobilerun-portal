@@ -25,6 +25,12 @@ android {
             "UPDATE_FEED_URL",
             "\"${updateFeedUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
+
+        // Release tags pass the PostHog key; builds without one send no telemetry.
+        val posthogApiKey = (project.findProperty("posthogApiKey") as String?).orEmpty()
+        val posthogHost = (project.findProperty("posthogHost") as String?) ?: "https://eu.i.posthog.com"
+        buildConfigField("String", "POSTHOG_API_KEY", "\"${posthogApiKey.replace("\"", "")}\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"${posthogHost.replace("\"", "")}\"")
     }
 
     buildFeatures {

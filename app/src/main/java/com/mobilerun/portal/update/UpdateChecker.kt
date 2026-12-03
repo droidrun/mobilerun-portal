@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Log
 import com.mobilerun.portal.BuildConfig
 import com.mobilerun.portal.R
+import com.mobilerun.portal.telemetry.Telemetry
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -458,6 +459,7 @@ object UpdateChecker {
                     android.app.PendingIntent.FLAG_MUTABLE,
             )
             requestRelaunchAfterUpdate(context)
+            Telemetry.markInAppUpdateStarted()
             session.commit(pendingIntent.intentSender)
         }
     }

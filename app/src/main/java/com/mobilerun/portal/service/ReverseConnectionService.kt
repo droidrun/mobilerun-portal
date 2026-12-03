@@ -33,6 +33,7 @@ import com.mobilerun.portal.sms.SmsBridgeReporter
 import com.mobilerun.portal.sms.SmsSubscriptionResolver
 import com.mobilerun.portal.state.ConnectionState
 import com.mobilerun.portal.state.ConnectionStateManager
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import com.mobilerun.portal.streaming.WebRtcManager
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.framing.CloseFrame
@@ -183,6 +184,10 @@ class ReverseConnectionService : Service() {
     @Volatile
     private var terminalState: ConnectionState? = null
 
+    // Whether this connection run has opened once; telemetry tells reconnects from first connects.
+    @Volatile
+    private var connectedThisRun = false
+
     @Volatile
     private var reverseMediaReleased = false
 
@@ -239,6 +244,11 @@ class ReverseConnectionService : Service() {
         reverseMediaReleased = false
         cancelGaveUpNotification()
         val explicitReconnect = intent?.action == ACTION_RECONNECT
+        val connectMethod = when {
+            explicitReconnect -> "reconnect"
+            intent == null -> "sticky_restart"
+            else -> "start"
+        }
         if (explicitReconnect) {
             Log.i(TAG, "onStartCommand: Reconnect requested with latest cloud config")
             isServiceRunning.set(true)
@@ -249,6 +259,8 @@ class ReverseConnectionService : Service() {
                 Log.i(TAG, "onStartCommand: HTTP 402 block is active; stopping without connecting")
                 restoreHttp402BlockedState(startDecision.state)
                 terminalState = startDecision.state
+                TelemetryEvents.cloudConnectRequested(configManager, connectMethod)
+                TelemetryEvents.cloudStopped("payment_required", wasConnected = false)
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -256,6 +268,8 @@ class ReverseConnectionService : Service() {
             ReverseConnectionStartDecision.Connect -> Unit
         }
         if (explicitReconnect) {
+            connectedThisRun = false
+            TelemetryEvents.cloudConnectRequested(configManager, connectMethod)
             connectToHost()
             return START_STICKY
         }
@@ -271,6 +285,8 @@ class ReverseConnectionService : Service() {
             )
             // A sticky restart runs in a new process, where the runtime flag starts off.
             configManager.reverseConnectionEnabled = true
+            connectedThisRun = false
+            TelemetryEvents.cloudConnectRequested(configManager, connectMethod)
             connectToHost()
         } else {
             Log.d(TAG, "onStartCommand: Service already running, skipping connectToHost()")
@@ -442,6 +458,8 @@ class ReverseConnectionService : Service() {
                     reconnectBackoff.onConnected(SystemClock.elapsedRealtime())
                     reverseMediaReleased = false
                     ConnectionStateManager.setState(ConnectionState.CONNECTED)
+                    TelemetryEvents.cloudConnected(configManager, reconnect = connectedThisRun)
+                    connectedThisRun = true
                     cancelGaveUpNotification()
                     sessionChecker.checkIfDue()
                     scheduleSessionCheck()
@@ -479,7 +497,12 @@ class ReverseConnectionService : Service() {
                                 "onClose: Terminal error ($state), stopping service",
                             )
                             ConnectionStateManager.setState(state)
-                            stopAfterTerminalState(state, connectionGeneration)
+                            val reason = if (decision.persistHttp402Block) {
+                                "payment_required"
+                            } else {
+                                terminalStopReason(state)
+                            }
+                            stopAfterTerminalState(state, connectionGeneration, reason)
                             return
                         }
 
@@ -530,7 +553,7 @@ class ReverseConnectionService : Service() {
         Log.i(TAG, "Cloud session ended; sign-in required")
         configManager.reverseConnectionEnabled = false
         ConnectionStateManager.setState(ConnectionState.UNAUTHORIZED)
-        stopAfterTerminalState(ConnectionState.UNAUTHORIZED, webSocketGeneration.current())
+        stopAfterTerminalState(ConnectionState.UNAUTHORIZED, webSocketGeneration.current(), "session_ended")
     }
 
     private fun scheduleReconnect(
@@ -559,7 +582,12 @@ class ReverseConnectionService : Service() {
             }
             Log.i(TAG, "No connection within the retry budget; stopping until Reconnect")
             ConnectionStateManager.setState(ConnectionState.DISCONNECTED)
-            stopAfterTerminalState(ConnectionState.DISCONNECTED, connectionGeneration, gaveUp = true)
+            stopAfterTerminalState(
+                ConnectionState.DISCONNECTED,
+                connectionGeneration,
+                "retry_budget_exhausted",
+                gaveUp = true,
+            )
             return
         }
         webSocketGeneration.markReconnectScheduled(connectionGeneration)
@@ -675,6 +703,7 @@ class ReverseConnectionService : Service() {
     }
 
     private fun disconnectByUser(startId: Int) {
+        if (isServiceRunning.get()) TelemetryEvents.cloudStopped("user_disconnect", wasConnected = connectedThisRun)
         retryController.onExplicitDisconnect()
         isServiceRunning.set(false)
         isReconnecting.set(false)
@@ -692,10 +721,18 @@ class ReverseConnectionService : Service() {
         }
     }
 
+    private fun terminalStopReason(state: ConnectionState): String = when (state) {
+        ConnectionState.UNAUTHORIZED -> "unauthorized"
+        ConnectionState.LIMIT_EXCEEDED -> "limit_exceeded"
+        ConnectionState.BAD_REQUEST -> "bad_request"
+        else -> state.name.lowercase()
+    }
+
     /** Stops the service after a terminal close so it is not left sticky in the foreground. */
     private fun stopAfterTerminalState(
         state: ConnectionState,
         connectionGeneration: Long,
+        reason: String,
         gaveUp: Boolean = false,
     ) {
         handler.post {
@@ -703,6 +740,7 @@ class ReverseConnectionService : Service() {
                 Log.d(TAG, "Skipping stale terminal stop for generation $connectionGeneration")
                 return@post
             }
+            TelemetryEvents.cloudStopped(reason, wasConnected = connectedThisRun)
             if (gaveUp) showGaveUpNotification()
             terminalState = state
             // A rejected credential would only fail again after a restart.

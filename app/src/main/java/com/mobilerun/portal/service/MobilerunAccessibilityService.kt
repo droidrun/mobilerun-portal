@@ -27,6 +27,7 @@ import com.mobilerun.portal.core.AccessibilityRootResolver
 import com.mobilerun.portal.core.StateRepository
 import com.mobilerun.portal.config.ConfigManager
 import com.mobilerun.portal.input.MobilerunKeyboardIME
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import com.mobilerun.portal.ui.overlay.OverlayManager
 import android.os.Build
 import android.os.Handler
@@ -281,6 +282,7 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        TelemetryEvents.accessibilityConnected()
         TriggerRuntime.initialize(this)
 
         serviceInfo = AccessibilityServiceInfo().apply {

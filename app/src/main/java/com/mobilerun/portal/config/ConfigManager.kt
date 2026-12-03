@@ -111,8 +111,8 @@ class ConfigManager private constructor(private val context: Context) {
         private const val DEVICE_ID_PLACEHOLDER = "{deviceId}"
 
         private const val DEFAULT_OFFSET = 0
-        private const val DEFAULT_SOCKET_PORT = 8080
-        private const val DEFAULT_WEBSOCKET_PORT = 8081
+        const val DEFAULT_SOCKET_PORT = 8080
+        const val DEFAULT_WEBSOCKET_PORT = 8081
         const val DEFAULT_STREAM_SESSION_LIMIT = 3
         const val MIN_STREAM_SESSION_LIMIT = 1
         const val MAX_STREAM_SESSION_LIMIT = 5

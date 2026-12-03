@@ -61,11 +61,13 @@ jobs:
           DROIDRUN_KEYSTORE_PASSWORD: ${{ secrets.DROIDRUN_KEYSTORE_PASSWORD }}
           DROIDRUN_KEYSTORE_KEY_ALIAS: ${{ secrets.DROIDRUN_KEYSTORE_KEY_ALIAS }}
           DROIDRUN_KEYSTORE_KEY_PASSWORD: ${{ secrets.DROIDRUN_KEYSTORE_KEY_PASSWORD }}
+          # PostHog project API key (write-only ingest key, also embedded in mobilerun-ios).
+          POSTHOG_API_KEY: phc_3BmiVdnS2Wvlm007eHGZLBPwRFCVVWzIZXbB0u3ZH1d
         run: |
           VERSION_NAME="${{ steps.version.outputs.VERSION_NAME }}"
           VERSION_CODE="${{ steps.version.outputs.VERSION_CODE }}"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            ./gradlew assembleRelease --no-daemon -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}"
+            ./gradlew assembleRelease --no-daemon -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}" -PposthogApiKey="${POSTHOG_API_KEY}"
           else
             ./gradlew assembleDebug --no-daemon
           fi

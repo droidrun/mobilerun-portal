@@ -1,6 +1,7 @@
 package com.mobilerun.portal.auth
 
 import com.mobilerun.portal.config.ConfigManager
+import com.mobilerun.portal.telemetry.Telemetry
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,8 +31,11 @@ class CloudSessionChecker(
         return try {
             executor.execute {
                 try {
-                    when (client.session(token)) {
-                        SessionResult.Valid -> config.cloudSessionCheckedAtMs = nowMs()
+                    when (val result = client.session(token)) {
+                        is SessionResult.Valid -> {
+                            config.cloudSessionCheckedAtMs = nowMs()
+                            Telemetry.setAccount(result.userId, result.ownerId)
+                        }
                         SessionResult.Invalid -> onSessionEnded(token)
                         SessionResult.Unavailable -> Unit
                     }

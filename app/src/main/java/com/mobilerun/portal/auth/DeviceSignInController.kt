@@ -1,5 +1,6 @@
 package com.mobilerun.portal.auth
 
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import java.util.concurrent.Executor
 
 sealed interface DeviceSignInState {
@@ -43,6 +44,7 @@ class DeviceSignInController(
 
     fun start(deviceId: String) {
         reset()
+        TelemetryEvents.signInStarted()
         val gen = generation
         setState(DeviceSignInState.Requesting)
         val requestedAt = elapsedRealtime()
@@ -69,6 +71,9 @@ class DeviceSignInController(
     }
 
     fun cancel() {
+        if (state is DeviceSignInState.Requesting || state is DeviceSignInState.Waiting) {
+            TelemetryEvents.signInFinished("canceled")
+        }
         reset()
         setState(DeviceSignInState.Idle)
     }
@@ -151,6 +156,7 @@ class DeviceSignInController(
 
     private fun authorize(token: String) {
         reset()
+        TelemetryEvents.signInFinished("authorized")
         setState(DeviceSignInState.Idle)
         onAuthorized(token)
     }
@@ -162,6 +168,13 @@ class DeviceSignInController(
 
     private fun setState(next: DeviceSignInState) {
         state = next
+        when (next) {
+            DeviceSignInState.Denied -> TelemetryEvents.signInFinished("denied")
+            DeviceSignInState.Expired -> TelemetryEvents.signInFinished("expired")
+            DeviceSignInState.Offline -> TelemetryEvents.signInFinished("offline")
+            is DeviceSignInState.Failed -> TelemetryEvents.signInFinished("failed", next.code)
+            else -> Unit
+        }
         onState(next)
     }
 }

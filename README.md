@@ -67,6 +67,7 @@ adb shell dumpsys deviceidle whitelist +com.mobilerun.portal
 See [Local API](docs/local-api.md) for full details and examples.
 See [Deep-link inspection](docs/deep-links.md) to discover manifest declarations or check a URI without opening an app.
 See [Triggers and Events](docs/triggers.md) for trigger management methods, event taxonomy, and payload contracts.
+See [Usage Analytics](docs/telemetry.md) for what release builds send and how to turn it off.
 
 ### 📡 WebSocket Events
 

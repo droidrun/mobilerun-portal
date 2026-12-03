@@ -46,6 +46,8 @@ import com.mobilerun.portal.state.ConnectionState
 import com.mobilerun.portal.state.ConnectionStateManager
 import com.mobilerun.portal.taskprompt.PortalBalanceRepository
 import com.mobilerun.portal.taskprompt.PortalCloudClient
+import com.mobilerun.portal.telemetry.Telemetry
+import com.mobilerun.portal.telemetry.TelemetryEvents
 import com.mobilerun.portal.triggers.TriggerRepository
 import com.mobilerun.portal.ui.AppLanguage
 import com.mobilerun.portal.ui.addWhitespaceStrippingWatcher
@@ -184,6 +186,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         setupStreamSessionLimit()
         setupPermissions()
         setupLocation()
+        setupUsageAnalytics()
         setupLanguage()
         setupAutomation()
         setupEventFilters()
@@ -604,6 +607,12 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         binding.buttonRequestLocation.setOnClickListener { requestLocationAccess() }
     }
 
+    private fun setupUsageAnalytics() {
+        binding.usageAnalyticsSection.isVisible = Telemetry.compiledIn
+        binding.switchUsageAnalytics.isChecked = Telemetry.enabled
+        binding.switchUsageAnalytics.setOnCheckedChangeListener { _, isChecked -> Telemetry.enabled = isChecked }
+    }
+
     private fun requestLocationAccess() {
         val location = AndroidLocationSource(this)
         when {
@@ -1021,6 +1030,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                 .setPositiveButton(R.string.settings_reset_button) { _, _ ->
                     val session =
                         configManager.reverseConnectionToken.takeIf { configManager.cloudSessionActive }
+                    val hadCloudCredentials = configManager.hasCloudCredentials
                     val serviceIntent = Intent(this, ReverseConnectionService::class.java).apply {
                         action = ReverseConnectionService.ACTION_DISCONNECT
                     }
@@ -1029,6 +1039,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
                     configManager.resetToDefaults()
                     TriggerRepository.getInstance(this).clearAll()
+                    if (hadCloudCredentials) TelemetryEvents.signedOut("reset")
                     ConnectionStateManager.setState(ConnectionState.DISCONNECTED)
 
                     android.widget.Toast.makeText(

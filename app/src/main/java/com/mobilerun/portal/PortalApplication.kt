@@ -13,6 +13,7 @@ import com.mobilerun.portal.sms.SmsStore
 import com.mobilerun.portal.state.AppForegroundTransitionTracker
 import com.mobilerun.portal.state.AppVisibilityTracker
 import com.mobilerun.portal.state.ConnectionStateManager
+import com.mobilerun.portal.telemetry.Telemetry
 
 class PortalApplication : Application() {
     private val foregroundTransitionTracker =
@@ -23,6 +24,7 @@ class PortalApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Telemetry.init(this)
         val configManager = ConfigManager.getInstance(this)
         configManager.onCloudSessionDropped = { token -> DeviceCodeAuthClient().signOut(token) }
         configManager.onSmsReset = { SmsStore.getInstance(this).resetKeepingRecentAsync() }
