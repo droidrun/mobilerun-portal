@@ -15,6 +15,11 @@ data class PortalBalanceCacheState(
 }
 
 object PortalBalanceRepository {
+    // A loaded balance older than this is refetched on the next non-forced load.
+    const val MAX_AGE_MS = 2 * 60 * 1000L
+
+    internal var clock: () -> Long = System::currentTimeMillis
+
     private data class Entry(
         var state: PortalBalanceCacheState = PortalBalanceCacheState.EMPTY,
         val pendingCallbacks: MutableList<(PortalBalanceCacheState) -> Unit> = mutableListOf(),
@@ -63,7 +68,7 @@ object PortalBalanceRepository {
         synchronized(lock) {
             val entry = entries.getOrPut(fingerprint) { Entry() }
             when {
-                entry.state.hasLoaded && !force -> {
+                entry.state.hasLoaded && !force && !isStale(entry.state) -> {
                     immediateState = entry.state
                 }
 
@@ -93,7 +98,7 @@ object PortalBalanceRepository {
             synchronized(lock) {
                 val entry = entries.getOrPut(fingerprint) { Entry() }
                 val previousState = entry.state
-                val loadedAtMs = System.currentTimeMillis()
+                val loadedAtMs = clock()
                 resolvedState = when (result) {
                     is PortalBalanceResult.Success -> {
                         PortalBalanceCacheState(
@@ -133,10 +138,15 @@ object PortalBalanceRepository {
         }
     }
 
+    private fun isStale(state: PortalBalanceCacheState): Boolean {
+        return clock() - state.loadedAtMs >= MAX_AGE_MS
+    }
+
     internal fun resetForTest() {
         synchronized(lock) {
             entries.clear()
             activeFingerprint = null
         }
+        clock = System::currentTimeMillis
     }
 }
