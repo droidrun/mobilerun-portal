@@ -228,6 +228,105 @@ class PortalBalanceRepositoryTest {
     }
 
     @Test
+    fun loadBalance_reusesCacheJustBeforeMaxAge() {
+        var now = 1_000_000L
+        PortalBalanceRepository.clock = { now }
+        val fingerprint = fingerprint()
+        primeCache(fingerprint, PortalBalanceInfo(balance = 690, usage = 59, nextReset = null))
+
+        now += PortalBalanceRepository.MAX_AGE_MS - 1
+        var loadCount = 0
+        val states = mutableListOf<PortalBalanceCacheState>()
+        PortalBalanceRepository.loadBalance(
+            fingerprint = fingerprint,
+            cloudBaseUrl = CLOUD_BASE_URL,
+            authToken = AUTH_TOKEN,
+            loader = { _, _, _ -> loadCount += 1 },
+        ) { states.add(it) }
+
+        assertEquals(0, loadCount)
+        assertEquals(690, states.single().info?.balance)
+    }
+
+    @Test
+    fun loadBalance_refetchesStaleCacheAndKeepsOldValueWhileLoading() {
+        var now = 1_000_000L
+        PortalBalanceRepository.clock = { now }
+        val fingerprint = fingerprint()
+        primeCache(fingerprint, PortalBalanceInfo(balance = 690, usage = 59, nextReset = null))
+
+        now += PortalBalanceRepository.MAX_AGE_MS
+        var loadCount = 0
+        var pendingCallback: ((PortalBalanceResult) -> Unit)? = null
+        val states = mutableListOf<PortalBalanceCacheState>()
+        PortalBalanceRepository.loadBalance(
+            fingerprint = fingerprint,
+            cloudBaseUrl = CLOUD_BASE_URL,
+            authToken = AUTH_TOKEN,
+            loader = { _, _, callback ->
+                loadCount += 1
+                pendingCallback = callback
+            },
+        ) { states.add(it) }
+
+        assertEquals(1, loadCount)
+        assertTrue(states.first().isLoading)
+        assertEquals(690, states.first().info?.balance)
+
+        // A second caller during the refetch joins it instead of starting another.
+        PortalBalanceRepository.loadBalance(
+            fingerprint = fingerprint,
+            cloudBaseUrl = CLOUD_BASE_URL,
+            authToken = AUTH_TOKEN,
+            loader = { _, _, _ -> loadCount += 1 },
+        ) { states.add(it) }
+        assertEquals(1, loadCount)
+
+        pendingCallback?.invoke(
+            PortalBalanceResult.Success(PortalBalanceInfo(balance = 0, usage = 750, nextReset = null)),
+        )
+
+        val snapshot = PortalBalanceRepository.snapshot(fingerprint)
+        assertFalse(snapshot.isLoading)
+        assertEquals(0, snapshot.info?.balance)
+        assertEquals(now, snapshot.loadedAtMs)
+        assertEquals(0, states.last().info?.balance)
+    }
+
+    @Test
+    fun loadBalance_refetchesStaleNonRetryableError() {
+        var now = 1_000_000L
+        PortalBalanceRepository.clock = { now }
+        val fingerprint = fingerprint()
+        PortalBalanceRepository.observeFingerprint(fingerprint)
+        PortalBalanceRepository.loadBalance(
+            fingerprint = fingerprint,
+            cloudBaseUrl = CLOUD_BASE_URL,
+            authToken = AUTH_TOKEN,
+            loader = { _, _, callback ->
+                callback(PortalBalanceResult.Error(message = "Rejected token", retryable = false))
+            },
+        ) {}
+
+        now += PortalBalanceRepository.MAX_AGE_MS
+        var loadCount = 0
+        PortalBalanceRepository.loadBalance(
+            fingerprint = fingerprint,
+            cloudBaseUrl = CLOUD_BASE_URL,
+            authToken = AUTH_TOKEN,
+            loader = { _, _, callback ->
+                loadCount += 1
+                callback(PortalBalanceResult.Success(PortalBalanceInfo(balance = 12, usage = 3, nextReset = null)))
+            },
+        ) {}
+
+        assertEquals(1, loadCount)
+        val snapshot = PortalBalanceRepository.snapshot(fingerprint)
+        assertEquals(12, snapshot.info?.balance)
+        assertEquals(null, snapshot.message)
+    }
+
+    @Test
     fun observeFingerprint_clearsCachedEntryWhenFingerprintChanges() {
         val firstFingerprint = fingerprint("token-one")
         val secondFingerprint = fingerprint("token-two")
