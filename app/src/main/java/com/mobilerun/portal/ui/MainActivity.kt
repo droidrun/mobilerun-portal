@@ -1,6 +1,7 @@
 package com.mobilerun.portal.ui
 
 import com.mobilerun.portal.config.ConfigManager
+import com.mobilerun.portal.skydive.SkydiveCardController
 import com.mobilerun.portal.service.MobilerunAccessibilityService
 import com.mobilerun.portal.service.performExplicitReverseConnectionDisconnect
 import com.mobilerun.portal.state.ConnectionState
@@ -84,6 +85,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     private var isInstallReceiverRegistered = false
     private var isSignatureConflictReceiverRegistered = false
     private lateinit var taskPromptCardController: TaskPromptCardController
+    private lateinit var skydiveCard: SkydiveCardController
     private val portalCloudClient = PortalCloudClient(this)
     private lateinit var taskLaunchCoordinator: PortalTaskLaunchCoordinator
     private var taskPromptModels: List<PortalModelOption> = emptyList()
@@ -161,6 +163,8 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
 
         // Register ConfigChangeListener
         ConfigManager.getInstance(this).addListener(this)
+
+        skydiveCard = SkydiveCardController(this)
 
         taskPromptCardController = TaskPromptCardController(
             context = this,
@@ -339,6 +343,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     override fun onDestroy() {
         unregisterTaskPromptStateReceiver()
         deviceSignIn.dismiss()
+        skydiveCard.onDestroy()
         super.onDestroy()
         ConfigManager.getInstance(this).removeListener(this)
     }
@@ -364,6 +369,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
             renderDisconnectedCard(currentConnectionState)
         }
         refreshTaskPromptUi()
+        skydiveCard.onResume()
         refreshCreditsBalance()
         syncTaskPromptPolling(immediate = true)
         consumePendingUpdateInstallResult()
@@ -373,6 +379,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     override fun onStop() {
         super.onStop()
         deviceSignIn.pause()
+        skydiveCard.onPause()
         isTaskPromptVisible = false
         taskPromptPollHandler.removeCallbacks(taskDetailsRetryRunnable)
         unregisterTaskPromptStateReceiver()
@@ -399,6 +406,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
             binding.layoutProductionMode.visibility = View.GONE
         }
         syncUpdateBannerVisibility()
+        attachSkydiveCardToActiveContainer()
         attachTaskPromptCardToActiveContainer()
         refreshTaskPromptUi()
         renderCreditsUi()
@@ -532,6 +540,16 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         view.text = normalized.orEmpty()
         view.visibility = if (normalized == null) View.GONE else View.VISIBLE
         return normalized != null
+    }
+
+    private fun attachSkydiveCardToActiveContainer() {
+        val production = ConfigManager.getInstance(this).productionMode
+        val supported = skydiveCard.supported
+        binding.skydiveContainerProduction.visibility = if (supported && production) View.VISIBLE else View.GONE
+        binding.skydiveContainerStandard.visibility = if (supported && !production) View.VISIBLE else View.GONE
+        if (supported) {
+            skydiveCard.attachTo(if (production) binding.skydiveContainerProduction else binding.skydiveContainerStandard)
+        }
     }
 
     private fun attachTaskPromptCardToActiveContainer() {

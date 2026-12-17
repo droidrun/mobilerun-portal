@@ -1,0 +1,5 @@
+{
+  "input": { "skydiveHoldMs": 10000, "doubleTapGapMs": 60, "doubleTapLimitMs": 220 },
+  "transport": { "skydiveHandshakeMs": 15000, "skydiveCallMs": 600000 },
+  "overlay": { "announcementMs": 6500 }
+}

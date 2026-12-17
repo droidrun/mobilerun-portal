@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pointer tip sits at (4, 4) dp inside the 44 dp box. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="44"
+    android:viewportHeight="44">
+    <path
+        android:fillColor="#FF18181B"
+        android:pathData="M4,4L4,33L11.5,26.2L16.4,37.5L21.6,35.3L16.8,24.2L27,24.2Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2" />
+</vector>

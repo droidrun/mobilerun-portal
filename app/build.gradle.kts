@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.webrtc)
     implementation(libs.okhttp)
     implementation(libs.zxing.core)
+    implementation(libs.quickjs.android)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.mockk)

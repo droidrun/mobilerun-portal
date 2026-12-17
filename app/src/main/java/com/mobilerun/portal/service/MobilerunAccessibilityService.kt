@@ -1,5 +1,8 @@
 package com.mobilerun.portal.service
 
+import com.mobilerun.portal.skydive.SkydiveService
+import com.mobilerun.portal.skydive.SkydiveState
+import com.mobilerun.portal.skydive.SkydiveTarget
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
@@ -299,6 +302,10 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_2_FINGER_PASSTHROUGH
             }
+            // Lets Skydive type into the focused field without switching the user's keyboard.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                flags = flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+            }
         }
 
         applyConfiguration()
@@ -320,6 +327,9 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            SkydiveService.active?.onAccessibilityEvent(event)
+        }
         val eventPackage = event?.packageName?.toString() ?: ""
         val eventClassName = event?.className?.toString() ?: ""
 
@@ -401,6 +411,15 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
         refreshScreenBounds()
         clearVisibleElementSnapshot()
         refreshVisibleElements()
+    }
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.TIRAMISU)
+    override fun onCreateInputMethod(): android.accessibilityservice.InputMethod = SkydiveTarget.inputMethod(this)
+
+    private fun endSkydiveSession() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            SkydiveService.active?.end(SkydiveState.End.ControlsOff)
+        }
     }
 
     // Periodic update runnable
@@ -1588,6 +1607,7 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
         // connection is gone, and release the read-gate thread. (Do NOT do this
         // in onInterrupt — interrupt is not an unbind.)
         Log.d(TAG, "Accessibility service unbound")
+        endSkydiveSession()
         if (instance === this) {
             instance = null
             connectedState.value = false
@@ -1598,6 +1618,7 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
 
     override fun onDestroy() {
         super.onDestroy()
+        endSkydiveSession()
         mainHandler.removeCallbacks(recordAudioRecheck)
         stopPeriodicUpdates()
         stopSocketServer()
