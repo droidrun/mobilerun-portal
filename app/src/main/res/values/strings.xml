@@ -670,4 +670,46 @@
     <string name="trigger_validation_future">Choose a future date and time</string>
     <string name="trigger_validation_recurring_time">Choose a recurring time</string>
     <string name="trigger_validation_weekday">Choose at least one weekday</string>
+
+    <!-- ChatGPT Skydive -->
+    <string name="skydive_card_title">ChatGPT Skydive</string>
+    <string name="skydive_card_body">Talk to ChatGPT while it sees your screen and taps, types and draws for you.</string>
+    <string name="skydive_note">Uses your ChatGPT plan. Your screen is shared with ChatGPT only while a session runs, and you can stop it any time.</string>
+    <string name="skydive_sign_in">Sign in with ChatGPT</string>
+    <string name="skydive_signing_in">Finish signing in in your browser…</string>
+    <string name="skydive_signed_in">Signed in with ChatGPT</string>
+    <string name="skydive_signed_in_as">Signed in as %1$s</string>
+    <string name="skydive_signed_in_toast">Signed in with ChatGPT</string>
+    <string name="skydive_cancel">Cancel</string>
+    <string name="skydive_talk">Talk to ChatGPT</string>
+    <string name="skydive_stop">Stop</string>
+    <string name="skydive_connecting">Connecting…</string>
+    <string name="skydive_listening">Listening</string>
+    <string name="skydive_muted">Microphone off</string>
+    <string name="skydive_live">ChatGPT is using your phone</string>
+    <string name="skydive_options">Skydive options</string>
+    <string name="skydive_effort_title">How hard ChatGPT thinks</string>
+    <string name="skydive_effort_low">Fast</string>
+    <string name="skydive_effort_medium">Balanced</string>
+    <string name="skydive_effort_high">Thorough</string>
+    <string name="skydive_sign_out">Sign out</string>
+    <string name="skydive_close">Close</string>
+    <string name="skydive_mute">Turn microphone off</string>
+    <string name="skydive_unmute">Turn microphone on</string>
+    <string name="skydive_type">Type to ChatGPT</string>
+    <string name="skydive_say_hint">Tell ChatGPT what to do</string>
+    <string name="skydive_say_send">Send</string>
+    <string name="skydive_say_busy">ChatGPT is still receiving your last message</string>
+    <string name="skydive_channel">ChatGPT Skydive</string>
+    <string name="skydive_notification_title">ChatGPT is using your phone</string>
+    <string name="skydive_tile">Skydive</string>
+    <string name="skydive_unsupported">Skydive needs Android 11 or newer</string>
+    <string name="skydive_no_access">This ChatGPT account doesn\'t have Skydive yet.</string>
+    <string name="skydive_error_sign_in_first">Sign in with ChatGPT in Portal first</string>
+    <string name="skydive_error_accessibility">Turn on Portal\'s accessibility service to use Skydive</string>
+    <string name="skydive_error_microphone">Skydive needs the microphone to hear you</string>
+    <string name="skydive_error_generic">Skydive couldn\'t start</string>
+    <string name="skydive_error_connection">Lost the connection to ChatGPT</string>
+    <string name="skydive_error_share_stopped">Screen sharing stopped</string>
+    <string name="skydive_error_time_limit">Skydive stopped after 30 minutes</string>
 </resources>

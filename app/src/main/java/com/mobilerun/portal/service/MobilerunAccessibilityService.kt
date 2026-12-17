@@ -299,6 +299,10 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_2_FINGER_PASSTHROUGH
             }
+            // Lets Skydive type into the focused field without switching the user's keyboard.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                flags = flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+            }
         }
 
         applyConfiguration()
@@ -401,6 +405,16 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
         refreshScreenBounds()
         clearVisibleElementSnapshot()
         refreshVisibleElements()
+    }
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.TIRAMISU)
+    override fun onCreateInputMethod(): android.accessibilityservice.InputMethod =
+        com.mobilerun.portal.skydive.Typist.Connection(this).also { com.mobilerun.portal.skydive.Typist.connection = it }
+
+    private fun endSkydive() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            com.mobilerun.portal.skydive.SkydiveService.accessibilityLost()
+        }
     }
 
     // Periodic update runnable
@@ -1588,6 +1602,7 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
         // connection is gone, and release the read-gate thread. (Do NOT do this
         // in onInterrupt — interrupt is not an unbind.)
         Log.d(TAG, "Accessibility service unbound")
+        endSkydive()
         if (instance === this) {
             instance = null
             connectedState.value = false
@@ -1598,6 +1613,7 @@ class MobilerunAccessibilityService : AccessibilityService(), ConfigManager.Conf
 
     override fun onDestroy() {
         super.onDestroy()
+        endSkydive()
         mainHandler.removeCallbacks(recordAudioRecheck)
         stopPeriodicUpdates()
         stopSocketServer()

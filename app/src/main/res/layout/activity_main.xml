@@ -256,6 +256,14 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <FrameLayout
+                    android:id="@+id/skydive_container_production"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:layout_marginBottom="12dp"
+                    android:visibility="gone" />
+
+                <FrameLayout
                     android:id="@+id/task_prompt_container_production"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1175,6 +1183,13 @@
                     </LinearLayout>
 
                 </com.google.android.material.card.MaterialCardView>
+
+                <FrameLayout
+                    android:id="@+id/skydive_container_standard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:visibility="gone" />
 
                 <FrameLayout
                     android:id="@+id/task_prompt_container_standard"
