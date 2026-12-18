@@ -264,6 +264,31 @@ class SkydiveSessionTest {
     }
 
     @Test
+    fun doubleClickStopsWhenInterruptedBetweenTaps() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(50, 50), 10L to """{"type":"computer.double_click"}""")
+        assertEquals(1, rig.actions.count { it.startsWith("tap") })
+        rig.session.windowChanged()
+        rig.advance(300)
+        assertEquals(1, rig.actions.count { it.startsWith("tap") })
+        assertEquals(listOf("succeeded", "skipped"), rig.results())
+    }
+
+    @Test
+    fun doubleClickStopsOnAProtectedScreen() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(50, 50), 10L to """{"type":"computer.double_click"}""")
+        rig.controllable = false
+        rig.advance(300)
+        assertEquals(1, rig.actions.count { it.startsWith("tap") })
+        assertEquals(listOf("succeeded", "skipped"), rig.results())
+    }
+
+    @Test
     fun enterAfterTypingActsOnTheSameField() {
         val rig = Rig()
         rig.start()

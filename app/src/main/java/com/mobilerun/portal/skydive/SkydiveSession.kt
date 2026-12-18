@@ -501,7 +501,15 @@ internal class SkydiveSession(
             }
         }
         val wait = if (second) DOUBLE_TAP_GAP_NS - (now - previous!!.endNs) else 0
-        if (wait > 0) link.after(wait / 1_000_000 + 1) { if (!closed) go() } else go()
+        if (wait <= 0) return go()
+        val runEpoch = epoch
+        link.after(wait / 1_000_000 + 1) {
+            when {
+                closed -> Unit
+                epoch != runEpoch || !device.canControl() -> done(Status.SKIPPED)
+                else -> go()
+            }
+        }
     }
 
     private fun doubleClick(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
@@ -510,9 +518,16 @@ internal class SkydiveSession(
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
+        val runEpoch = epoch
         device.tap(x, y, TAP_MS) { first ->
             if (first != Outcome.DONE) return@tap done(status(first))
             link.after(DOUBLE_TAP_GAP_NS / 1_000_000 + 20) {
+                if (closed) return@after
+                // The first tap may have opened a protected screen, or the turn may have moved on.
+                if (epoch != runEpoch || !device.canControl()) {
+                    pictures.inputDone(link.nowNs())
+                    return@after done(Status.SKIPPED)
+                }
                 device.tap(x, y, TAP_MS) { secondTap ->
                     chainStamp = null
                     lastTap = null

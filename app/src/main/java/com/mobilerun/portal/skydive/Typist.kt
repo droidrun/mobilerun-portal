@@ -35,6 +35,7 @@ internal class Typist(private val service: AccessibilityService) {
         @Volatile var connection: Any? = null
 
         private const val MAX_NODES = 600
+        private val NAVIGATION = setOf("enter", "tab", "left", "right", "up", "down", "home", "end", "page_up", "page_down")
 
         fun sensitive(inputType: Int): Boolean {
             val variation = inputType and InputType.TYPE_MASK_VARIATION
@@ -142,6 +143,8 @@ internal class Typist(private val service: AccessibilityService) {
                 return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) global(AccessibilityService.GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS) else Outcome.INVALID
         }
         val t = target()
+        // Password fields: moving around and Enter only, never reading or changing the content.
+        if (isSensitive(t) && (chord.primary || k !in NAVIGATION)) return Outcome.REFUSED
         if (chord.primary) return editing(t, chord)
         if (chord.alt && (k == "up" || k == "down")) return Outcome.INVALID
         if (t.node == null && t.ime == null) return Outcome.REFUSED

@@ -77,9 +77,10 @@ internal class DeviceHands(
         }
     }
 
+    /** Ends exactly at (x2, y2): a continued stroke must start where the previous one ended. */
     private fun line(x1: Float, y1: Float, x2: Float, y2: Float) = Path().apply {
         moveTo(x1, y1)
-        lineTo(if (x1 == x2 && y1 == y2) x2 + 0.5f else x2, y2)
+        if (x1 != x2 || y1 != y2) lineTo(x2, y2)
     }
 
     override fun tap(x: Float, y: Float, holdMs: Long, done: (Outcome) -> Unit) {
