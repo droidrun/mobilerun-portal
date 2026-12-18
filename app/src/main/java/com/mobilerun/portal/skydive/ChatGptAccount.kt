@@ -59,6 +59,10 @@ internal object ChatGptAccount {
         .build()
 
     @Volatile private var cached: Tokens? = null
+
+    // Bumped on sign-out: token work that started before it must not store its result.
+    @Volatile private var signOuts = 0
+    private val store = Any()
     @Volatile private var listening: ServerSocket? = null
 
     // --- Sign-in -------------------------------------------------------------------------------
@@ -118,7 +122,7 @@ internal object ChatGptAccount {
                     if (code == null) throw SignInError("Sign-in was cancelled")
                     server.close()
                     val tokens = exchangeWithRetry(code, pending.verifier)
-                    save(context, tokens)
+                    synchronized(store) { save(context, tokens) }
                     return tokens
                 }
             }
@@ -185,6 +189,7 @@ internal object ChatGptAccount {
     /** A valid access token, refreshed when it is about to expire. Blocking; call off the main thread. */
     @Synchronized
     fun accessToken(context: Context, force: Boolean = false): Tokens {
+        val startedAt = signOuts
         val current = load(context) ?: throw SignInError("Sign in with ChatGPT first")
         if (!force && current.expiresAt - System.currentTimeMillis() > 60_000) return current
         val form = FormBody.Builder()
@@ -198,14 +203,20 @@ internal object ChatGptAccount {
             Log.w(TAG, "Refresh failed: ${e.message}")
             throw e
         }
-        save(context, refreshed)
+        synchronized(store) {
+            if (signOuts != startedAt) throw SignInError("Signed out")
+            save(context, refreshed)
+        }
         return refreshed
     }
 
     fun signOut(context: Context) {
-        cached = null
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS) }
+        synchronized(store) {
+            signOuts++
+            cached = null
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS) }
+        }
     }
 
     private fun tokenRequest(request: Request, previous: Tokens?): Tokens {

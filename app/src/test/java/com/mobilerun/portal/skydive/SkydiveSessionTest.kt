@@ -60,9 +60,11 @@ class SkydiveSessionTest {
             actions += "type $text"
             done(Outcome.DONE)
         }
+        var deferKeys = false
+        var pendingKey: (() -> Unit)? = null
         override fun key(chord: KeyChord, done: (Outcome) -> Unit) {
             actions += "key $chord"
-            done(Outcome.DONE)
+            if (deferKeys) pendingKey = { done(Outcome.DONE) } else done(Outcome.DONE)
         }
         override fun stroke(points: FloatArray, color: Int, width: Float) {
             actions += "stroke ${points.size / 2}"
@@ -304,6 +306,26 @@ class SkydiveSessionTest {
         rig.advance(300)
         assertEquals(1, rig.actions.count { it.startsWith("tap") })
         assertEquals(listOf("succeeded", "skipped"), rig.results())
+    }
+
+    @Test
+    fun aKeyInterruptedMidwayEndsTheChain() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        assertTrue(rig.session.say("go back"))
+        rig.advance(30)
+        rig.pendingKey!!()
+        rig.advance(200)
+        val text = rig.sent.last { it.optString("type") == "input.text.append" }
+        rig.receive(JSONObject().put("type", "input.accepted").put("delivery", "inference_transport")
+            .put("client_event_id", text.getString("event_id")).put("submission_id", text.getString("submission_id")).toString())
+        rig.deferKeys = false
+        rig.ready(10L to """{"type":"computer.press","key":"b"}""")
+        assertEquals(1, rig.actions.count { it.startsWith("key") })
+        assertEquals("skipped", rig.results().last())
     }
 
     @Test

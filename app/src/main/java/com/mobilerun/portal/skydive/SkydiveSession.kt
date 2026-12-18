@@ -488,10 +488,12 @@ internal class SkydiveSession(
         // The first of two clicks on one picture is a double tap in the making: don't hold it back.
         val pairing = !second && button == "left" &&
             queue.firstOrNull()?.let { it.command.optString("type") == "computer.click" && it.stamp == r.stamp } == true
+        val runEpoch = epoch
         val go = {
             device.pointer(x, y, true)
             device.tap(x, y, hold) { outcome ->
-                if (outcome == Outcome.DONE) {
+                // An interrupt meanwhile has already reset tap and chain state: don't bring it back.
+                if (outcome == Outcome.DONE && epoch == runEpoch) {
                     val end = link.nowNs()
                     chainStamp = null
                     lastTap = if (second) previous!!.also { it.paired = true } else if (button == "left") Tap(r.stamp ?: -1, x, y, end) else null
@@ -502,7 +504,6 @@ internal class SkydiveSession(
         }
         val wait = if (second) DOUBLE_TAP_GAP_NS - (now - previous!!.endNs) else 0
         if (wait <= 0) return go()
-        val runEpoch = epoch
         link.after(wait / 1_000_000 + 1) {
             when {
                 closed -> Unit
@@ -630,9 +631,10 @@ internal class SkydiveSession(
         val text = r.command.opt("text") as? String ?: return done(Status.FAILED)
         if (text.isEmpty() || text.length > 8192) return done(Status.FAILED)
         if (!usableForKeys(r, picture) || !device.canControl()) return done(Status.SKIPPED)
+        val runEpoch = epoch
         device.type(text) { outcome ->
-            // Keys right after typing (Enter, Tab) still act on the same field.
-            chainStamp = if (outcome == Outcome.DONE) r.stamp else null
+            // Keys right after typing (Enter, Tab) still act on the same field, unless the turn moved on.
+            chainStamp = if (outcome == Outcome.DONE && epoch == runEpoch) r.stamp else null
             settled(outcome, quick = continuesChain(r), then = done)
         }
     }
@@ -667,9 +669,10 @@ internal class SkydiveSession(
             )
         }
         if (!usableForKeys(r, picture) || !device.canControl()) return done(Status.SKIPPED)
+        val runEpoch = epoch
         device.key(chord) { outcome ->
             val endsChain = chord.primary && chord.key in setOf("c", "x", "v", "z", "y")
-            chainStamp = if (outcome == Outcome.DONE && !endsChain) r.stamp else null
+            chainStamp = if (outcome == Outcome.DONE && !endsChain && epoch == runEpoch) r.stamp else null
             settled(outcome, quick = continuesChain(r), then = done)
         }
     }
