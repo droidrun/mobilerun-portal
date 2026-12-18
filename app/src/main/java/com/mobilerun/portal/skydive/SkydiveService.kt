@@ -326,10 +326,11 @@ class SkydiveService : Service() {
         onSpeaker = audio.setCommunicationDevice(speaker)
     }
 
-    /** The microphone rests while ChatGPT's reply is read aloud, so it doesn't hear itself. */
+    /** Unless the user chose to keep listening, the microphone rests while a reply is read aloud. */
     private fun applyMic() {
-        peer?.setMicOn(!muted && !speaking)
-        Log.d(TAG, "Mic ${if (!muted && !speaking) "on" else "off"}${if (speaking) " (speaking)" else ""}")
+        val on = !muted && !(speaking && !SkydiveState.keepListening(this))
+        peer?.setMicOn(on)
+        Log.d(TAG, "Mic ${if (on) "on" else "off"}${if (speaking) " (speaking)" else ""}")
     }
 
     private fun openSay() {
@@ -351,7 +352,7 @@ class SkydiveService : Service() {
         if (userStop) session?.stop() else session?.end(null, false)
         voice?.close()
         voice = null
-        if (onSpeaker) getSystemService(AudioManager::class.java)?.clearCommunicationDevice()
+        if (onSpeaker && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java)?.clearCommunicationDevice()
         onSpeaker = false
         peer?.close()
         peer = null

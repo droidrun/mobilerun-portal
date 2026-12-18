@@ -692,6 +692,10 @@
     <string name="skydive_effort_low">Fast</string>
     <string name="skydive_effort_medium">Balanced</string>
     <string name="skydive_effort_high">Thorough</string>
+    <string name="skydive_speaking_title">While ChatGPT speaks</string>
+    <string name="skydive_speaking_pause">Pause the microphone</string>
+    <string name="skydive_speaking_listen">Keep listening</string>
+    <string name="skydive_speaking_hint">Keep listening lets you interrupt ChatGPT. It relies on your phone\'s echo cancellation, so on some phones ChatGPT may hear its own voice.</string>
     <string name="skydive_sign_out">Sign out</string>
     <string name="skydive_close">Close</string>
     <string name="skydive_mute">Turn microphone off</string>

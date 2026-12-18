@@ -6,11 +6,13 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.mobilerun.portal.R
+import com.mobilerun.portal.databinding.DialogSkydiveOptionsBinding
 import com.mobilerun.portal.databinding.ViewSkydiveCardBinding
 
 /** The Skydive card on Portal's main screen: sign in, talk, stop, options. */
@@ -110,18 +112,20 @@ class SkydiveCard(private val activity: Activity) {
     }
 
     private fun options() {
-        val labels = arrayOf(
-            activity.getString(R.string.skydive_effort_low),
-            activity.getString(R.string.skydive_effort_medium),
-            activity.getString(R.string.skydive_effort_high),
-        )
-        val chosen = SkydiveState.EFFORTS.indexOf(SkydiveState.effort(app))
+        val view = DialogSkydiveOptionsBinding.inflate(LayoutInflater.from(activity))
+        val efforts = listOf(view.effortLow, view.effortMedium, view.effortHigh)
+        view.effortGroup.check(efforts[SkydiveState.EFFORTS.indexOf(SkydiveState.effort(app))].id)
+        view.effortGroup.setOnCheckedChangeListener { _, id ->
+            val i = efforts.indexOfFirst { it.id == id }
+            if (i >= 0) SkydiveState.setEffort(app, SkydiveState.EFFORTS[i])
+        }
+        view.speakingGroup.check(if (SkydiveState.keepListening(app)) view.speakingListen.id else view.speakingPause.id)
+        view.speakingGroup.setOnCheckedChangeListener { _, id ->
+            SkydiveState.setKeepListening(app, id == view.speakingListen.id)
+        }
         MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.skydive_effort_title)
-            .setSingleChoiceItems(labels, chosen) { dialog, which ->
-                SkydiveState.setEffort(app, SkydiveState.EFFORTS[which])
-                dialog.dismiss()
-            }
+            .setTitle(R.string.skydive_options)
+            .setView(view.root)
             .setNeutralButton(R.string.skydive_sign_out) { _, _ ->
                 if (SkydiveState.running && supported) SkydiveService.stop(activity)
                 ChatGptAccount.signOut(app)
