@@ -140,6 +140,7 @@ internal class DeviceHands(
         dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(strokeX, strokeY), lifting = true, done = done)
     }
 
+    /** Lets go of the drag in progress, if any; its lift runs on the main thread, so shutdown can't drop it. */
     override fun touchCancel() {
         if (stroke != null) touchUp { }
     }

@@ -357,11 +357,10 @@ internal class SkydiveSession(
             cancel()
             done(Status.SKIPPED)
         }
-        held?.let {
-            it.cancel()
-            device.touchCancel()
-        }
+        held?.cancel?.invoke()
         held = null
+        // Also lets go of a press still on its way, before its result reached the session.
+        device.touchCancel()
         chainStamp = null
         lastTap = null
         pointerX = Float.NaN

@@ -37,7 +37,9 @@ class SkydiveSessionTest {
         }
         var deferDown = false
         var pendingDown: (() -> Unit)? = null
+        var down = false
         override fun touchDown(x: Float, y: Float, done: (Outcome) -> Unit) {
+            down = true
             actions += "down ${x.toInt()},${y.toInt()}"
             if (deferDown) pendingDown = { done(Outcome.DONE) } else done(Outcome.DONE)
         }
@@ -46,10 +48,13 @@ class SkydiveSessionTest {
             done(Outcome.DONE)
         }
         override fun touchUp(done: (Outcome) -> Unit) {
+            down = false
             actions += "up"
             done(Outcome.DONE)
         }
         override fun touchCancel() {
+            if (!down) return
+            down = false
             actions += "cancel"
         }
         override fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, done: (Outcome) -> Unit) {
@@ -254,6 +259,18 @@ class SkydiveSessionTest {
         rig.picture(11)
         rig.ready(11L to move(20, 30))
         assertFalse(rig.actions.any { it.startsWith("move") })
+    }
+
+    @Test
+    fun stopLetsGoOfAPressStillOnItsWay() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferDown = true
+        rig.ready(10L to move(10, 10), 10L to """{"type":"computer.drag","button":"left"}""")
+        rig.session.stop()
+        assertEquals("cancel", rig.actions.last())
+        assertFalse(rig.down)
     }
 
     @Test
