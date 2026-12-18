@@ -22,6 +22,15 @@ internal object SkydiveState {
 
     val running get() = phase is Phase.Connecting || phase is Phase.Live
 
+    /** A ChatGPT sign-in is waiting for the browser or exchanging its code; outlives any one screen. */
+    @Volatile var signingIn = false
+        private set
+
+    fun setSigningIn(value: Boolean) {
+        signingIn = value
+        main.post { listeners.forEach { it(phase) } }
+    }
+
     fun set(next: Phase) {
         phase = next
         main.post { listeners.forEach { it(next) } }

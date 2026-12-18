@@ -18,7 +18,6 @@ class SkydiveCard(private val activity: Activity) {
     private val binding = ViewSkydiveCardBinding.inflate(activity.layoutInflater)
     private val main = Handler(Looper.getMainLooper())
     private val app = activity.applicationContext
-    private var signingIn = false
     private val listener: (SkydiveState.Phase) -> Unit = { render() }
 
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -43,6 +42,7 @@ class SkydiveCard(private val activity: Activity) {
 
     fun render() {
         val phase = SkydiveState.phase
+        val signingIn = SkydiveState.signingIn
         val signedIn = ChatGptAccount.signedIn(app)
         val email = if (signedIn) ChatGptAccount.email(app) else null
         binding.skydiveOptions.visibility = if (signedIn && !signingIn) View.VISIBLE else View.GONE
@@ -72,7 +72,7 @@ class SkydiveCard(private val activity: Activity) {
 
     private fun act() {
         when {
-            signingIn -> ChatGptAccount.cancel()
+            SkydiveState.signingIn -> ChatGptAccount.cancel()
             SkydiveState.running -> if (supported) SkydiveService.stop(activity)
             !ChatGptAccount.signedIn(app) -> signIn()
             else -> activity.startActivity(Intent(activity, SkydiveStartActivity::class.java))
@@ -81,9 +81,8 @@ class SkydiveCard(private val activity: Activity) {
 
     private fun signIn() {
         val pending = ChatGptAccount.begin()
-        signingIn = true
         SkydiveState.set(SkydiveState.Phase.Idle)
-        render()
+        SkydiveState.setSigningIn(true)
         Thread({
             val outcome = runCatching {
                 ChatGptAccount.complete(app, pending) {
@@ -97,7 +96,8 @@ class SkydiveCard(private val activity: Activity) {
                 }
             }
             main.post {
-                signingIn = false
+                // Whichever card is showing now re-renders through SkydiveState.
+                SkydiveState.setSigningIn(false)
                 val error = outcome.exceptionOrNull()
                 val text = when {
                     error == null -> app.getString(R.string.skydive_signed_in_toast)
@@ -105,7 +105,6 @@ class SkydiveCard(private val activity: Activity) {
                     else -> null
                 }
                 text?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
-                render()
             }
         }, "ChatGptSignIn").start()
     }

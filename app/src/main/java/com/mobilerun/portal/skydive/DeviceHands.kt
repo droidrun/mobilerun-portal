@@ -166,8 +166,8 @@ internal class DeviceHands(
 
     override fun type(text: String, done: (Outcome) -> Unit) {
         main.post {
-            val open = !overlay.closed
-            session.post { done(if (open) runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED) else Outcome.REFUSED) }
+            val o = if (overlay.closed) Outcome.REFUSED else runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)
+            session.post { done(o) }
         }
     }
 
