@@ -232,8 +232,9 @@ class SkydiveService : Service() {
             voice?.say(text)
         }
 
-        override fun hush() {
-            voice?.hush()
+        override fun answering(typed: Boolean) {
+            // With the microphone paused the user can't speak over a reply, so a quiet spell means nothing.
+            if (typed || SkydiveState.keepListening(this@SkydiveService)) voice?.hush()
         }
 
         override fun wantFrame() {

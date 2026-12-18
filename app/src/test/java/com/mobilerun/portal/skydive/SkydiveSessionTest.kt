@@ -117,10 +117,10 @@ class SkydiveSessionTest {
             replies += text
         }
 
-        /** How many replies had been given at each hush. */
-        val hushes = mutableListOf<Int>()
-        override fun hush() {
-            hushes += replies.size
+        /** Each new answer: how many replies came before it, and whether it followed typing. */
+        val answers = mutableListOf<Pair<Int, Boolean>>()
+        override fun answering(typed: Boolean) {
+            answers += replies.size to typed
         }
 
         override fun wantFrame() {
@@ -424,11 +424,11 @@ class SkydiveSessionTest {
         rig.ready(10L to """{"type":"computer.label","text":"Which one?"}""", 10L to note, 10L to note)
         rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Settings"}}""")
         assertEquals(listOf("Which one?", "391", "Opening Settings"), rig.replies)
-        assertTrue(rig.hushes.isEmpty())
+        assertTrue(rig.answers.isEmpty())
     }
 
     @Test
-    fun answerToATypedInstructionCutsTheOldReply() {
+    fun typedInstructionIsAnsweredByTheFirstOutputAfterItsReceipt() {
         val rig = Rig()
         rig.start()
         rig.picture(10)
@@ -437,38 +437,25 @@ class SkydiveSessionTest {
         val typed = rig.sent.last()
         // Output still on its way before ChatGPT has the instruction belongs to the old request.
         rig.receive("""{"type":"computer.commands","batch_seq":1,"updates":[{"op":"begin","command_id":"b1","command_type":"computer.move"}]}""")
-        assertTrue(rig.hushes.isEmpty())
-        rig.receive("""{"type":"input.accepted","client_event_id":"${typed.getString("event_id")}","submission_id":"${typed.getString("submission_id")}"}""")
-        assertTrue(rig.hushes.isEmpty())
+        rig.receive("""{"type":"input.accepted","client_event_id":"${typed.getString("event_id")}","delivery":"inference_transport"}""")
+        assertTrue(rig.answers.isEmpty())
         rig.ready(10L to move(1, 1))
         rig.ready(10L to move(2, 2))
-        assertEquals(listOf(1), rig.hushes)
+        assertEquals(listOf(1 to true), rig.answers)
     }
 
     @Test
-    fun answerToASpokenTurnCutsTheOldReply() {
+    fun outputAfterAQuietSpellIsANewAnswer() {
         val rig = Rig()
         rig.start()
-        rig.receive("""{"type":"input.accepted","client_event_id":"spoken1","delivery":"inference_transport"}""")
-        assertTrue("Heard the user" in rig.logs)
-        assertTrue(rig.hushes.isEmpty())
-        rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Clock"}}""")
-        rig.receive("""{"type":"computer.label.updated","label":{"text":"Clock is open"}}""")
-        assertEquals(listOf(0), rig.hushes)
-        assertEquals(listOf("Opening Clock", "Clock is open"), rig.replies)
-    }
-
-    @Test
-    fun receiptsForOurOwnResultsAreNotTheUserSpeaking() {
-        val rig = Rig()
-        rig.start()
-        rig.picture(10)
-        rig.ready(10L to move(1, 1))
-        val results = rig.sent.last { it.optString("type") == "computer.command.results" }
-        rig.receive("""{"type":"input.accepted","client_event_id":"${results.getString("event_id")}","delivery":"inference_transport"}""")
-        rig.ready(10L to move(2, 2))
-        assertFalse("Heard the user" in rig.logs)
-        assertTrue(rig.hushes.isEmpty())
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"A long story"}}""")
+        rig.advance(SkydiveSession.ANSWER_GAP_MS - 1)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Same answer"}}""")
+        assertTrue(rig.answers.isEmpty())
+        rig.advance(SkydiveSession.ANSWER_GAP_MS)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Done"}}""")
+        assertEquals(listOf(2 to false), rig.answers)
+        assertEquals(listOf("A long story", "Same answer", "Done"), rig.replies)
     }
 
     @Test
