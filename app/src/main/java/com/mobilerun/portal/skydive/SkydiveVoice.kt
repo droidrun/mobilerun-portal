@@ -35,8 +35,9 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     private val replies = SpokenReplies()
     private val lock = Object()
     private val audio = app.getSystemService(AudioManager::class.java)
+    // Played as call audio, like ChatGPT's own voice: same route and volume, set by the volume keys.
     private val attributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
