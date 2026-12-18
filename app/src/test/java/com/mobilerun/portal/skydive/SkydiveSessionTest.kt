@@ -107,7 +107,10 @@ class SkydiveSessionTest {
             timers += t
             return { t.cancelled = true }
         }
-        override fun log(line: String) = Unit
+        val logs = mutableListOf<String>()
+        override fun log(line: String) {
+            logs += line
+        }
         var frames = 0
         override fun wantFrame() {
             frames++
@@ -271,6 +274,19 @@ class SkydiveSessionTest {
         rig.session.stop()
         assertEquals("cancel", rig.actions.last())
         assertFalse(rig.down)
+    }
+
+    @Test
+    fun logsLeaveOutWhatWasTyped() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(10, 10), 10L to """{"type":"computer.text","text":"hunter2"}""", 10L to """{"type":"computer.press","key":"x"}""")
+        rig.advance(200)
+        assertFalse(rig.logs.any { "hunter2" in it })
+        assertTrue(rig.logs.any { it.startsWith("computer.text text=<7>") })
+        assertTrue(rig.logs.any { it.startsWith("computer.press key=<1>") })
+        assertTrue(rig.logs.any { it.startsWith("computer.move x=") && "x=<" !in it })
     }
 
     @Test

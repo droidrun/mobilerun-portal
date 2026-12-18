@@ -331,7 +331,11 @@ internal class SkydiveSession(
 
     private fun log(r: Ready, status: Status) {
         val c = r.command
-        val detail = c.keys().asSequence().filter { it != "type" && it != "points" }.joinToString(" ") { "$it=${c.opt(it).toString().take(40)}" }
+        // Text, keys and characters can be private: log only their length.
+        val detail = c.keys().asSequence().filter { it != "type" && it != "points" }.joinToString(" ") {
+            val v = c.opt(it).toString()
+            if (it in LOGGED_FIELDS) "$it=${v.take(40)}" else "$it=<${v.length}>"
+        }
         link.log("${c.optString("type")} $detail -> ${status.wire}")
     }
 
@@ -764,6 +768,7 @@ internal class SkydiveSession(
     }
 
     companion object {
+        private val LOGGED_FIELDS = setOf("x", "y", "button", "dx", "dy", "duration_ms", "ms", "gesture", "tool", "color", "size")
         const val HANDSHAKE_MS = 15_000L
         const val HOLD_LIMIT_MS = 10_000L
         const val TAP_MS = 45L
