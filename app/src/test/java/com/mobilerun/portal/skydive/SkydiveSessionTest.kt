@@ -81,6 +81,10 @@ class SkydiveSessionTest {
         override fun banner(text: String) {
             actions += "banner $text"
         }
+        var interrupts = 0
+        override fun interrupted() {
+            interrupts++
+        }
 
         override fun send(message: JSONObject): Boolean {
             sent += message
@@ -225,6 +229,15 @@ class SkydiveSessionTest {
         rig.advance(400)
         assertEquals(listOf("down 21,21", "move 41,61", "up"), rig.actions)
         assertEquals(List(5) { "succeeded" }, rig.results())
+    }
+
+    @Test
+    fun interruptsReachTheDevice() {
+        val rig = Rig()
+        rig.start()
+        val before = rig.interrupts
+        rig.session.windowChanged()
+        assertEquals(before + 1, rig.interrupts)
     }
 
     @Test

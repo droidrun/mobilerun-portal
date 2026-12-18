@@ -29,6 +29,9 @@ internal interface Device {
     fun erase(points: FloatArray, width: Float)
     fun clearInk()
     fun banner(text: String)
+
+    /** The session moved on: input queued for the old turn must not reach the screen. */
+    fun interrupted()
 }
 
 internal interface Link {
@@ -344,6 +347,7 @@ internal class SkydiveSession(
 
     private fun interrupt(reason: String) {
         epoch++
+        device.interrupted()
         link.log("Interrupt: $reason")
         modifiers.clear()
         modifierBudget?.invoke()

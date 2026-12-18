@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 
 /**
@@ -34,6 +35,7 @@ internal class DeviceHands(
     override val width get() = wm.maximumWindowMetrics.bounds.width()
     override val height get() = wm.maximumWindowMetrics.bounds.height()
 
+    private val turn = AtomicInteger()
     private fun back(done: (Outcome) -> Unit): (Outcome) -> Unit = { o -> session.post { done(o) } }
 
     private fun clampX(x: Float) = x.coerceIn(0f, width - 1f)
@@ -54,11 +56,24 @@ internal class DeviceHands(
         main.post { overlay.hidePointer() }
     }
 
-    private fun dispatch(gesture: GestureDescription, path: FloatArray, done: (Outcome) -> Unit) {
+    override fun interrupted() {
+        turn.incrementAndGet()
+    }
+
+    /**
+     * Gestures reach the screen a little later, on the main thread. By then the turn may have moved on or a
+     * protected screen opened: refuse them then, except a lift that ends a touch already down.
+     */
+    private fun dispatch(gesture: GestureDescription, path: FloatArray, lifting: Boolean = false, done: (Outcome) -> Unit) {
         val reply = back(done)
+        val at = turn.get()
         main.post {
             overlay.clearWay(path[0], path[1], path[path.size - 2], path[path.size - 1]) { open ->
                 if (!open) return@clearWay reply(Outcome.REFUSED)
+                if (!lifting && (turn.get() != at || !canControl())) {
+                    overlay.gestureDone()
+                    return@clearWay reply(Outcome.REFUSED)
+                }
                 val ok = service.dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(g: GestureDescription) {
                         overlay.gestureDone()
@@ -88,7 +103,7 @@ internal class DeviceHands(
         val cx = clampX(x)
         val cy = clampY(y)
         val s = GestureDescription.StrokeDescription(Path().apply { moveTo(cx, cy) }, 0, holdMs)
-        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(cx, cy), done)
+        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(cx, cy), done = done)
     }
 
     override fun touchDown(x: Float, y: Float, done: (Outcome) -> Unit) {
@@ -98,7 +113,7 @@ internal class DeviceHands(
         stroke = s
         strokeX = cx
         strokeY = cy
-        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(cx, cy), done)
+        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(cx, cy), done = done)
     }
 
     override fun touchMove(x: Float, y: Float, done: (Outcome) -> Unit) {
@@ -111,14 +126,14 @@ internal class DeviceHands(
         stroke = s
         strokeX = cx
         strokeY = cy
-        dispatch(GestureDescription.Builder().addStroke(s).build(), from, done)
+        dispatch(GestureDescription.Builder().addStroke(s).build(), from, done = done)
     }
 
     override fun touchUp(done: (Outcome) -> Unit) {
         val previous = stroke ?: return done(Outcome.REFUSED)
         stroke = null
         val s = previous.continueStroke(line(strokeX, strokeY, strokeX, strokeY), 0, 20, false)
-        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(strokeX, strokeY), done)
+        dispatch(GestureDescription.Builder().addStroke(s).build(), floatArrayOf(strokeX, strokeY), lifting = true, done = done)
     }
 
     override fun touchCancel() {
@@ -160,20 +175,22 @@ internal class DeviceHands(
         val path = floatArrayOf(sx, sy, ex, ey)
         dispatch(GestureDescription.Builder().addStroke(move).build(), path) { outcome ->
             if (outcome != Outcome.DONE) return@dispatch reply(outcome)
-            dispatch(GestureDescription.Builder().addStroke(settle).build(), floatArrayOf(ex, ey)) { reply(it) }
+            dispatch(GestureDescription.Builder().addStroke(settle).build(), floatArrayOf(ex, ey), lifting = true) { reply(it) }
         }
     }
 
     override fun type(text: String, done: (Outcome) -> Unit) {
+        val at = turn.get()
         main.post {
-            val o = if (overlay.closed) Outcome.REFUSED else runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)
+            val o = if (overlay.closed || turn.get() != at) Outcome.REFUSED else runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)
             session.post { done(o) }
         }
     }
 
     override fun key(chord: KeyChord, done: (Outcome) -> Unit) {
+        val at = turn.get()
         main.post {
-            val o = if (overlay.closed) Outcome.REFUSED else runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
+            val o = if (overlay.closed || turn.get() != at) Outcome.REFUSED else runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
             // Let the app apply the key before the next picture counts as fresh.
             session.postDelayed({ done(o) }, if (o == Outcome.DONE) 30 else 0)
         }
