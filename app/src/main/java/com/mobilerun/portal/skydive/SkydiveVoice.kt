@@ -203,17 +203,21 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
 
     private fun newTrack(rate: Int): AudioTrack {
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-        return AudioTrack.Builder()
+        // A streaming track only starts once its buffer is full. From Android 12 the start point can be set
+        // apart, so the buffer can hold two seconds of speech and absorb stalls in synthesis.
+        val roomy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .setSampleRate(rate)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build())
-            // Room for two seconds of speech, so synthesis that stalls for a moment doesn't break it up.
-            .setBufferSizeInBytes(maxOf(min * 2, rate * 4 * 2))
+            .setBufferSizeInBytes(maxOf(min * 2, if (roomy) rate * 4 * 2 else rate / 5 * 4))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) track.setStartThresholdInFrames(rate / 10)
+        return track
     }
 
     /** Waits until everything written has been heard, or the reply is cut. */
