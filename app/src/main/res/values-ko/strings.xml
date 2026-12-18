@@ -671,4 +671,46 @@
     <string name="trigger_validation_future">미래의 날짜와 시간을 선택하세요</string>
     <string name="trigger_validation_recurring_time">반복 시간을 선택하세요</string>
     <string name="trigger_validation_weekday">요일을 하나 이상 선택하세요</string>
+
+    <!-- ChatGPT Skydive -->
+    <string name="skydive_card_title">ChatGPT Skydive</string>
+    <string name="skydive_card_body">ChatGPT와 대화하는 동안 ChatGPT가 화면을 보고 대신 탭하고, 입력하고, 그려 줍니다.</string>
+    <string name="skydive_note">ChatGPT 요금제를 사용합니다. 화면은 세션이 실행되는 동안에만 ChatGPT와 공유되며 언제든지 중지할 수 있습니다.</string>
+    <string name="skydive_sign_in">ChatGPT로 로그인</string>
+    <string name="skydive_signing_in">브라우저에서 로그인을 완료하세요…</string>
+    <string name="skydive_signed_in">ChatGPT에 로그인됨</string>
+    <string name="skydive_signed_in_as">%1$s(으)로 로그인됨</string>
+    <string name="skydive_signed_in_toast">ChatGPT에 로그인했습니다</string>
+    <string name="skydive_cancel">취소</string>
+    <string name="skydive_talk">ChatGPT와 대화</string>
+    <string name="skydive_stop">중지</string>
+    <string name="skydive_connecting">연결 중…</string>
+    <string name="skydive_listening">듣는 중</string>
+    <string name="skydive_muted">마이크 꺼짐</string>
+    <string name="skydive_live">ChatGPT가 휴대전화를 사용 중입니다</string>
+    <string name="skydive_options">Skydive 옵션</string>
+    <string name="skydive_effort_title">ChatGPT의 생각 깊이</string>
+    <string name="skydive_effort_low">빠르게</string>
+    <string name="skydive_effort_medium">균형</string>
+    <string name="skydive_effort_high">꼼꼼하게</string>
+    <string name="skydive_sign_out">로그아웃</string>
+    <string name="skydive_close">닫기</string>
+    <string name="skydive_mute">마이크 끄기</string>
+    <string name="skydive_unmute">마이크 켜기</string>
+    <string name="skydive_type">ChatGPT에게 입력</string>
+    <string name="skydive_say_hint">ChatGPT에게 할 일을 알려 주세요</string>
+    <string name="skydive_say_send">보내기</string>
+    <string name="skydive_say_busy">ChatGPT가 아직 이전 메시지를 받는 중입니다</string>
+    <string name="skydive_channel">ChatGPT Skydive</string>
+    <string name="skydive_notification_title">ChatGPT가 휴대전화를 사용 중입니다</string>
+    <string name="skydive_tile">Skydive</string>
+    <string name="skydive_unsupported">Skydive는 Android 11 이상이 필요합니다</string>
+    <string name="skydive_no_access">이 ChatGPT 계정에서는 아직 Skydive를 사용할 수 없습니다.</string>
+    <string name="skydive_error_sign_in_first">먼저 Portal에서 ChatGPT로 로그인하세요</string>
+    <string name="skydive_error_accessibility">Skydive를 사용하려면 Portal 접근성 서비스를 켜세요</string>
+    <string name="skydive_error_microphone">Skydive가 사용자의 말을 들으려면 마이크가 필요합니다</string>
+    <string name="skydive_error_generic">Skydive를 시작할 수 없습니다</string>
+    <string name="skydive_error_connection">ChatGPT와의 연결이 끊어졌습니다</string>
+    <string name="skydive_error_share_stopped">화면 공유가 중지되었습니다</string>
+    <string name="skydive_error_time_limit">30분이 지나 Skydive가 중지되었습니다</string>
 </resources>

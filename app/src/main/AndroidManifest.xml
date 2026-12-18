@@ -35,6 +35,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -121,6 +122,64 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:exported="false" />
+
+        <service
+            android:name=".skydive.SkydiveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone" />
+
+        <service
+            android:name=".skydive.SkydiveTile"
+            android:exported="true"
+            android:icon="@drawable/ic_skydive"
+            android:label="@string/skydive_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".skydive.SkydiveStartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/skydive_card_title"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Transparent" />
+
+        <!-- Lets Skydive be picked as the phone's assistant app. -->
+        <activity-alias
+            android:name=".skydive.SkydiveAssist"
+            android:exported="true"
+            android:label="@string/skydive_card_title"
+            android:targetActivity=".skydive.SkydiveStartActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".skydive.SkydiveSayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MobilerunPortal.Dialog"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <activity
+            android:name=".skydive.SkydiveReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.mobilerun.portal.chatgpt" android:host="signed-in" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".keepalive.KeepAliveRecoveryActivity"

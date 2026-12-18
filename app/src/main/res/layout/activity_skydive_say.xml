@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minWidth="320dp"
+    android:orientation="horizontal"
+    android:padding="16dp">
+
+    <EditText
+        android:id="@+id/skydive_say_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:hint="@string/skydive_say_hint"
+        android:importantForAutofill="no"
+        android:imeOptions="actionSend"
+        android:inputType="textCapSentences|textMultiLine"
+        android:maxLength="8192"
+        android:maxLines="5" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/skydive_say_send"
+        style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginStart="8dp"
+        android:text="@string/skydive_say_send"
+        android:textAllCaps="false"
+        android:textColor="@color/mobilerun_primary_foreground"
+        app:backgroundTint="@color/task_prompt_accent"
+        app:cornerRadius="12dp" />
+
+</LinearLayout>
