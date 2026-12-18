@@ -6,6 +6,13 @@ internal data class KeyChord(val key: String, val cmd: Boolean = false, val ctrl
     val primary get() = cmd || ctrl
     val plain get() = !cmd && !ctrl && !alt
 
+    /** The text this key types on a US layout, or null when it isn't a printable key. */
+    val typed: String?
+        get() {
+            val c = key.singleOrNull()?.takeIf { plain && !it.isWhitespace() && !it.isISOControl() } ?: return null
+            return if (shift) (SHIFTED[c] ?: c.uppercaseChar()).toString() else c.toString()
+        }
+
     companion object {
         private val aliases = mapOf(
             "return" to "enter", "kp_enter" to "enter", "numpadenter" to "enter", "\n" to "enter",
@@ -22,6 +29,9 @@ internal data class KeyChord(val key: String, val cmd: Boolean = false, val ctrl
             "browser_back" to "back", "go_back" to "back",
             "app_switch" to "recents", "overview" to "recents",
         )
+        private val SHIFTED = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?`~".chunked(2).associate { it[0] to it[1] }
+        private val separator = Regex("(?<=.)[+-](?=.)")
+
         private val modifiers = mapOf(
             "cmd" to 'c', "command" to 'c', "meta" to 'c', "super" to 'c', "win" to 'c', "⌘" to 'c', "os" to 'c',
             "ctrl" to 't', "control" to 't', "⌃" to 't',
@@ -33,7 +43,8 @@ internal data class KeyChord(val key: String, val cmd: Boolean = false, val ctrl
         /** Accepts "cmd+a", ["Meta", "A"], "Return", "ctrl-shift-z". Null when no key remains. */
         fun parse(parts: List<String>): KeyChord? {
             val tokens = parts.flatMap { part ->
-                if (part.length > 1 && (part.contains('+') || part.contains('-'))) part.split('+', '-').filter { it.isNotEmpty() } else listOf(part)
+                // "cmd+-" and "shift++" keep their last character as the key.
+                if (part.length > 1) part.split(separator).filter { it.isNotEmpty() } else listOf(part)
             }
             var cmd = false
             var ctrl = false

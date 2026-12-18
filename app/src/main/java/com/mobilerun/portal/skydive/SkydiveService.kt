@@ -74,6 +74,7 @@ class SkydiveService : Service() {
     private var muted = false
     @Volatile private var finished = false
     @Volatile private var cancelled = false
+    @Volatile private var destroyed = false
     private var started = false
     private var wobble: Runnable? = null
     private var pictureW = 0
@@ -313,6 +314,8 @@ class SkydiveService : Service() {
         if (finished) return
         finished = true
         worker.removeCallbacksAndMessages(null)
+        // That may have dropped onDestroy's quit: the thread must still end.
+        if (destroyed) thread.quitSafely()
         if (userStop) session?.stop() else session?.end(null, false)
         peer?.close()
         peer = null
@@ -328,8 +331,11 @@ class SkydiveService : Service() {
     }
 
     override fun onDestroy() {
-        if (!finished) worker.post { finish(null, false, userStop = true) }
-        worker.post { thread.quitSafely() }
+        destroyed = true
+        worker.post {
+            if (!finished) finish(null, false, userStop = true)
+            thread.quitSafely()
+        }
         if (current === this) current = null
         super.onDestroy()
     }

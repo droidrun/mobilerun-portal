@@ -18,6 +18,28 @@ class KeyChordTest {
     }
 
     @Test
+    fun printableKeysTypeWhatAKeyboardWould() {
+        assertEquals(".", KeyChord.parse(listOf("."))!!.typed)
+        assertEquals("@", KeyChord.parse(listOf("@"))!!.typed)
+        assertEquals("!", KeyChord.parse(listOf("shift+1"))!!.typed)
+        assertEquals("?", KeyChord.parse(listOf("Shift", "/"))!!.typed)
+        assertEquals("A", KeyChord.parse(listOf("shift+a"))!!.typed)
+        assertEquals("\"", KeyChord.parse(listOf("shift+'"))!!.typed)
+        assertNull(KeyChord.parse(listOf("cmd+a"))!!.typed)
+        assertNull(KeyChord.parse(listOf("enter"))!!.typed)
+        assertNull(KeyChord.parse(listOf(" "))!!.typed)
+    }
+
+    @Test
+    fun separatorsCanBeTheKey() {
+        assertEquals(KeyChord("-", cmd = true), KeyChord.parse(listOf("cmd+-")))
+        assertEquals(KeyChord("+", cmd = true), KeyChord.parse(listOf("cmd++")))
+        assertEquals(KeyChord("="), KeyChord.parse(listOf("=")))
+        assertEquals(KeyChord("+"), KeyChord.parse(listOf("+")))
+        assertEquals(KeyChord("z", ctrl = true, shift = true), KeyChord.parse(listOf("ctrl-shift-z")))
+    }
+
+    @Test
     fun modifiersAloneAreNoKey() {
         assertNull(KeyChord.parse(listOf("shift")))
         assertNull(KeyChord.parse(emptyList()))

@@ -148,7 +148,7 @@ internal class Typist(private val service: AccessibilityService) {
         if (chord.primary) return editing(t, chord)
         if (chord.alt && (k == "up" || k == "down")) return Outcome.INVALID
         if (t.node == null && t.ime == null) return Outcome.REFUSED
-        if (k.length == 1 && k[0].isLetterOrDigit() && !chord.alt) return type(if (chord.shift) k.uppercase() else k)
+        chord.typed?.let { return type(it) }
         return when (k) {
             "space" -> type(" ")
             "enter" -> enter(t)
