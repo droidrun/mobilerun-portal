@@ -15,8 +15,8 @@ class SpokenRepliesTest {
         assertTrue(r.offer("  Opening\n Settings ", 0))
         assertFalse(r.offer("opening settings", 1 * s))
         assertTrue(r.offer("Done", 2 * s))
-        assertEquals("Opening Settings", r.next())
-        assertEquals("Done", r.next())
+        assertEquals("Opening Settings", r.next()?.text)
+        assertEquals("Done", r.next()?.text)
         assertNull(r.next())
     }
 
@@ -32,7 +32,7 @@ class SpokenRepliesTest {
     fun dropsTheOldestWhenRepliesPileUp() {
         val r = SpokenReplies(backlog = 2)
         listOf("one", "two", "three").forEach { r.offer(it, 0) }
-        assertEquals(listOf("two", "three"), generateSequence { r.next() }.toList())
+        assertEquals(listOf("two", "three"), generateSequence { r.next()?.text }.toList())
     }
 
     @Test
@@ -41,7 +41,7 @@ class SpokenRepliesTest {
         assertFalse(r.offer("  …  ", 0))
         assertFalse(r.offer("", 0))
         assertTrue(r.offer("a".repeat(1000), 0))
-        assertEquals(SpokenReplies.MAX_CHARS, r.next()!!.length)
+        assertEquals(SpokenReplies.MAX_CHARS, r.next()!!.text.length)
     }
 
     @Test
@@ -50,5 +50,18 @@ class SpokenRepliesTest {
         r.offer("one", 0)
         r.clear()
         assertNull(r.next())
+    }
+
+    @Test
+    fun clearMakesATakenReplyStale() {
+        val r = SpokenReplies()
+        r.offer("old answer", 0)
+        val taken = r.next()!!
+        assertEquals(r.generation, taken.generation)
+        // A hush after the reply left the queue but before it was spoken.
+        r.clear()
+        assertFalse(taken.generation == r.generation)
+        r.offer("new answer", 0)
+        assertEquals(r.generation, r.next()!!.generation)
     }
 }

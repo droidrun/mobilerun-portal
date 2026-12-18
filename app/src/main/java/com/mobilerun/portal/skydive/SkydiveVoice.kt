@@ -48,8 +48,6 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         .setAudioAttributes(attributes)
         .build()
     @Volatile private var closed = false
-    /** Bumped by [hush]; a reply started under an older value stops. */
-    @Volatile private var cut = 0
     @Volatile private var stream: TtsStream? = null
     @Volatile private var track: AudioTrack? = null
     @Volatile private var system: SystemTts? = null
@@ -69,7 +67,6 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     /** ChatGPT moved on to a new request: stop the reply being read and drop the ones waiting. */
     fun hush() {
         if (closed) return
-        cut++
         replies.clear()
         stream?.cancel()
         track?.let { runCatching { it.pause(); it.flush() } }
@@ -92,13 +89,13 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         try {
             loadPhonon()
             while (!closed) {
-                var text = awaitNext() ?: break
+                var reply = awaitNext() ?: break
                 speaking(true)
                 audio?.requestAudioFocus(focus)
                 while (!closed) {
-                    speak(text)
+                    speak(reply)
                     // A short pause lets the room go quiet before the microphone listens again.
-                    text = replies.next() ?: run { Thread.sleep(TAIL_MS); replies.next() } ?: break
+                    reply = replies.next() ?: run { Thread.sleep(TAIL_MS); replies.next() } ?: break
                 }
                 audio?.abandonAudioFocusRequest(focus)
                 speaking(false)
@@ -113,7 +110,7 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         }
     }
 
-    private fun awaitNext(): String? {
+    private fun awaitNext(): SpokenReplies.Reply? {
         synchronized(lock) {
             while (!closed) {
                 replies.next()?.let { return it }
@@ -123,8 +120,10 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         return null
     }
 
-    private fun speak(text: String) {
-        val turn = cut
+    /** Says [reply] unless a hush made it stale, even one that came after it was taken from the queue. */
+    private fun speak(reply: SpokenReplies.Reply) {
+        val text = reply.text
+        val turn = reply.generation
         loadPhonon()
         val p = phonon
         val language = languageOf(text)
@@ -137,10 +136,10 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         } else {
             speakSystem(text, language, turn)
         }
-        if (!closed && cut != turn) Log.d(TAG, "Stopped: ChatGPT moved on")
+        if (!closed && replies.generation != turn) Log.d(TAG, "Stopped: ChatGPT moved on")
     }
 
-    private fun live(turn: Int) = !closed && cut == turn
+    private fun live(turn: Int) = !closed && replies.generation == turn
 
     private fun loadPhonon() {
         if (phonon != null || phononFailed || closed || !PhononModel.ready(app)) return
