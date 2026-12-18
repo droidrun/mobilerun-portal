@@ -179,10 +179,13 @@ internal class DeviceHands(
         }
     }
 
+    /** Checked on the main thread right before typing: same turn, overlay up, and a screen we may act on. */
+    private fun mayAct(at: Int) = !overlay.closed && turn.get() == at && canControl()
+
     override fun type(text: String, done: (Outcome) -> Unit) {
         val at = turn.get()
         main.post {
-            val o = if (overlay.closed || turn.get() != at) Outcome.REFUSED else runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)
+            val o = if (!mayAct(at)) Outcome.REFUSED else runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)
             session.post { done(o) }
         }
     }
@@ -190,7 +193,7 @@ internal class DeviceHands(
     override fun key(chord: KeyChord, done: (Outcome) -> Unit) {
         val at = turn.get()
         main.post {
-            val o = if (overlay.closed || turn.get() != at) Outcome.REFUSED else runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
+            val o = if (!mayAct(at)) Outcome.REFUSED else runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
             // Let the app apply the key before the next picture counts as fresh.
             session.postDelayed({ done(o) }, if (o == Outcome.DONE) 30 else 0)
         }
