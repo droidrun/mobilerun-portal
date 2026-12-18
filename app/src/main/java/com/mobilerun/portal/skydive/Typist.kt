@@ -111,14 +111,14 @@ internal class Typist(private val service: AccessibilityService) {
         return if (node.isShowingHintText) "" else text
     }
 
-    private fun replaceSelection(node: AccessibilityNodeInfo, insert: String, deleteBefore: Int = 0, deleteAfter: Int = 0): Boolean {
+    private fun replaceSelection(node: AccessibilityNodeInfo, insert: String, deleteBefore: Boolean = false, deleteAfter: Boolean = false): Boolean {
         val text = currentText(node)
         var start = node.textSelectionStart.takeIf { it in 0..text.length } ?: text.length
         var end = node.textSelectionEnd.takeIf { it in 0..text.length } ?: start
         if (start > end) start = end.also { end = start }
         if (start == end) {
-            start = (start - deleteBefore).coerceAtLeast(0)
-            end = (end + deleteAfter).coerceAtMost(text.length)
+            if (deleteBefore) start = TextEdits.before(text, start)
+            if (deleteAfter) end = TextEdits.after(text, end)
         }
         val next = text.substring(0, start) + insert + text.substring(end)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next) }
@@ -256,7 +256,7 @@ internal class Typist(private val service: AccessibilityService) {
             }
         }
         val node = t.node ?: return Outcome.REFUSED
-        return if (replaceSelection(node, "", if (before) 1 else 0, if (before) 0 else 1)) Outcome.DONE else Outcome.REFUSED
+        return if (replaceSelection(node, "", deleteBefore = before, deleteAfter = !before)) Outcome.DONE else Outcome.REFUSED
     }
 
     private fun send(t: Target, code: Int, meta: Int): Outcome {

@@ -5,7 +5,11 @@ package com.mobilerun.portal.skydive
  * A picture is fresh when it was captured after the last input settled: anything older shows a screen
  * that may no longer exist. Thread-safe: the encoder registers, the session reads.
  */
-internal class Pictures(private val keep: Int = 64, private val settleNs: Long = 60_000_000) {
+internal class Pictures(
+    private val keepNs: Long = 30_000_000_000,
+    private val cap: Int = 1024,
+    private val settleNs: Long = 60_000_000,
+) {
     class Picture(val stamp: Long, val width: Int, val height: Int, val captureNs: Long, val generation: Int)
 
     private val list = ArrayDeque<Picture>()
@@ -26,7 +30,8 @@ internal class Pictures(private val keep: Int = 64, private val settleNs: Long =
         lastStamp = stamp
         lastCaptureNs = maxOf(lastCaptureNs, captureNs)
         list.addLast(Picture(stamp, width, height, captureNs, generation))
-        while (list.size > keep) list.removeFirst()
+        // Long enough for a slow reply to still find the picture it was planned on.
+        while (list.size > cap || (list.isNotEmpty() && list.first().captureNs < lastCaptureNs - keepNs)) list.removeFirst()
     }
 
     @Synchronized

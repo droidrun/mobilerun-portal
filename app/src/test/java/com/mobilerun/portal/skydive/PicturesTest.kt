@@ -8,6 +8,14 @@ import org.junit.Test
 
 class PicturesTest {
     @Test
+    fun keepsPicturesForTheResponseWindowAtAnyFrameRate() {
+        val p = Pictures(keepNs = 1_000)
+        for (i in 0L until 600) p.add(i + 1, 1, 1, i * 3)
+        assertNotNull(p.find(600L - 300))
+        assertNull(p.find(600L - 400))
+    }
+
+    @Test
     fun picturesBeforeAnInputGoStale() {
         val p = Pictures(settleNs = 10)
         p.add(1, 540, 1158, 100)
@@ -25,7 +33,7 @@ class PicturesTest {
 
     @Test
     fun ignoresRepeatedStampsAndForgetsOldGenerations() {
-        val p = Pictures(keep = 2)
+        val p = Pictures(cap = 2)
         p.add(5, 1, 1, 1)
         p.add(5, 2, 2, 2)
         assertTrue(p.find(5)!!.width == 1)
