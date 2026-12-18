@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- MediaPipe asks for API 28; it is only used by Skydive, which needs Android 11. -->
+    <uses-sdk tools:overrideLibrary="com.google.mediapipe.tasks.audio,com.google.mediapipe.tasks.core" />
+
     <!-- Permission to draw over other apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 

@@ -43,6 +43,9 @@ internal interface Link {
 
     /** Ask for a new picture of the screen as soon as possible. */
     fun wantFrame()
+
+    /** Words ChatGPT shows the user (a label or a written note), for reading aloud. */
+    fun reply(text: String)
     fun log(line: String)
 }
 
@@ -215,7 +218,9 @@ internal class SkydiveSession(
         if (safetyCheck != null || pending != null) return
         val label = m.opt("label")
         val text = (m.optJSONObject("label")?.optString("text") ?: (label as? String) ?: m.optString("text")).trim()
-        if (text.isNotEmpty() && text.length <= 8192) device.banner(text)
+        if (text.isEmpty() || text.length > 8192) return
+        device.banner(text)
+        link.reply(text)
     }
 
     private fun onError(m: JSONObject) {
@@ -400,6 +405,7 @@ internal class SkydiveSession(
                 val text = c.optString("text").trim()
                 if (text.isEmpty() || text.length > 8192) return done(Status.FAILED)
                 device.banner(text)
+                link.reply(text)
                 done(Status.SUCCEEDED)
             }
             "computer.ink" -> done(ink(c, picture ?: pictures.newest()))
@@ -737,6 +743,7 @@ internal class SkydiveSession(
                 if (notes.any { it.text == text && abs(it.x - x) < 24 && abs(it.y - y) < 24 }) return Status.SUCCEEDED
                 notes += Note(text, x, y, now)
                 device.note(text, x, y, color(c.optString("color"), WHITE), (size ?: 24f) * scale)
+                link.reply(text)
             }
         }
         return Status.SUCCEEDED

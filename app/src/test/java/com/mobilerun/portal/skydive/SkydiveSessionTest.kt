@@ -112,6 +112,11 @@ class SkydiveSessionTest {
             logs += line
         }
         var frames = 0
+        val replies = mutableListOf<String>()
+        override fun reply(text: String) {
+            replies += text
+        }
+
         override fun wantFrame() {
             frames++
         }
@@ -402,6 +407,27 @@ class SkydiveSessionTest {
         )
         assertEquals(listOf("note 391", "erase", "stroke 3"), rig.actions)
         assertEquals(List(6) { "succeeded" } + "failed", rig.results())
+    }
+
+    @Test
+    fun labelsAndNotesAreReadAloudOnce() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        val note = """{"type":"computer.ink","tool":"text1","points":["40,470"],"text":"391"}"""
+        rig.ready(10L to """{"type":"computer.label","text":"Which one?"}""", 10L to note, 10L to note)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Settings"}}""")
+        assertEquals(listOf("Which one?", "391", "Opening Settings"), rig.replies)
+    }
+
+    @Test
+    fun safetyNoticeIsNotReadAloud() {
+        val rig = Rig()
+        rig.start()
+        rig.receive("""{"type":"computer.safety.started","check_id":"s1"}""")
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Hidden while checking"}}""")
+        assertTrue("banner ${SkydiveSession.SAFETY_BANNER}" in rig.actions)
+        assertTrue(rig.replies.isEmpty())
     }
 
     @Test

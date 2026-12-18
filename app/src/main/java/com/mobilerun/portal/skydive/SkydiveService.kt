@@ -9,6 +9,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -38,6 +40,10 @@ class SkydiveService : Service() {
         private const val EXTRA_PROJECTION = "projection"
         private const val EXTRA_TEXT = "text"
         private const val MAX_SESSION_MS = 30 * 60_000L
+        private val HEADSETS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+        )
 
         @Volatile private var current: SkydiveService? = null
 
@@ -72,6 +78,9 @@ class SkydiveService : Service() {
     private var overlay: SkydiveOverlay? = null
     private var a11y: AccessibilityService? = null
     private var muted = false
+    private var voice: SkydiveVoice? = null
+    private var speaking = false
+    private var onSpeaker = false
     @Volatile private var finished = false
     @Volatile private var cancelled = false
     @Volatile private var destroyed = false
@@ -146,6 +155,8 @@ class SkydiveService : Service() {
     private fun connect(service: AccessibilityService, view: SkydiveOverlay, projection: Intent) {
         try {
             var token = ChatGptAccount.accessToken(this)
+            PhononModel.fetch(this)
+            voice = SkydiveVoice(this) { on -> worker.post { speaking = on; applyMic() } }
             val link = SkydivePeer(this, true, projection, pictures, peerEvents)
             peer = link
             val offer = link.offer()
@@ -185,6 +196,7 @@ class SkydiveService : Service() {
         }
 
         override fun activated() {
+            useSpeaker()
             val service = a11y ?: return
             Log.i(TAG, "Session live")
             val size = service.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
@@ -193,7 +205,7 @@ class SkydiveService : Service() {
             pictureH = h
             if (service.rootInActiveWindow?.packageName == packageName) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             peer?.startCapture(w, h)
-            peer?.setMicOn(!muted)
+            applyMic()
             SkydiveState.set(SkydiveState.Phase.Live(muted))
             update(getString(if (muted) R.string.skydive_muted else R.string.skydive_listening))
             worker.post(watch)
@@ -214,6 +226,10 @@ class SkydiveService : Service() {
 
         override fun log(line: String) {
             Log.d(TAG, line)
+        }
+
+        override fun reply(text: String) {
+            voice?.say(text)
         }
 
         override fun wantFrame() {
@@ -291,13 +307,29 @@ class SkydiveService : Service() {
     private fun toggleMic() {
         worker.post {
             muted = !muted
-            peer?.setMicOn(!muted)
+            applyMic()
             if (SkydiveState.phase is SkydiveState.Phase.Live) {
                 SkydiveState.set(SkydiveState.Phase.Live(muted))
                 update(getString(if (muted) R.string.skydive_muted else R.string.skydive_listening))
             }
             main.post { overlay?.setMic(true, muted) }
         }
+    }
+
+    /** Voice chat plays through the earpiece by default: use the loudspeaker, unless a headset is there. */
+    private fun useSpeaker() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val devices = audio.availableCommunicationDevices
+        if (audio.communicationDevice?.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE || devices.any { it.type in HEADSETS }) return
+        val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } ?: return
+        onSpeaker = audio.setCommunicationDevice(speaker)
+    }
+
+    /** The microphone rests while ChatGPT's reply is read aloud, so it doesn't hear itself. */
+    private fun applyMic() {
+        peer?.setMicOn(!muted && !speaking)
+        Log.d(TAG, "Mic ${if (!muted && !speaking) "on" else "off"}${if (speaking) " (speaking)" else ""}")
     }
 
     private fun openSay() {
@@ -317,6 +349,10 @@ class SkydiveService : Service() {
         // That may have dropped onDestroy's quit: the thread must still end.
         if (destroyed) thread.quitSafely()
         if (userStop) session?.stop() else session?.end(null, false)
+        voice?.close()
+        voice = null
+        if (onSpeaker) getSystemService(AudioManager::class.java)?.clearCommunicationDevice()
+        onSpeaker = false
         peer?.close()
         peer = null
         session = null
