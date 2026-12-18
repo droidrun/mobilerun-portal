@@ -459,6 +459,23 @@ class SkydiveSessionTest {
     }
 
     @Test
+    fun tapsAfterAQuietSpellDontCutTheReply() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.label","text":"Your move"}""")
+        rig.advance(SkydiveSession.ANSWER_GAP_MS)
+        rig.picture(20)
+        rig.ready(20L to move(1, 1), 20L to click)
+        assertTrue(rig.answers.isEmpty())
+        // The first words after the pause still count as a new answer.
+        rig.ready(20L to """{"type":"computer.label","text":"I won"}""")
+        rig.advance(SkydiveSession.RESULT_AFTER_INPUT_MS)
+        assertEquals(listOf("Your move", "I won"), rig.replies)
+        assertEquals(listOf(1 to false), rig.answers)
+    }
+
+    @Test
     fun safetyNoticeIsNotReadAloud() {
         val rig = Rig()
         rig.start()

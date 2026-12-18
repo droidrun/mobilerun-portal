@@ -48,8 +48,8 @@ internal interface Link {
     fun reply(text: String)
 
     /**
-     * ChatGPT started a new answer: right after a typed instruction ([typed]), or after a quiet spell,
-     * which in voice mode is how an answer to something the user said begins.
+     * ChatGPT started a new answer: its first output after a typed instruction ([typed]), or its first
+     * words after a quiet spell, which in voice mode is how an answer to something the user said begins.
      */
     fun answering(typed: Boolean)
     fun log(line: String)
@@ -107,6 +107,7 @@ internal class SkydiveSession(
     private val notes = ArrayList<Note>()
     private var awaitingAnswer = false
     private var lastOutputNs: Long? = null
+    private var afterQuiet = false
     private var handshake: (() -> Unit)? = null
 
     private val hasPointer get() = !pointerX.isNaN()
@@ -223,15 +224,26 @@ internal class SkydiveSession(
         activate()
     }
 
-    /** Output from ChatGPT. Spoken requests aren't announced, so a new answer shows only as output after quiet. */
+    /** Output from ChatGPT. Spoken requests aren't announced, so a new answer shows only as words after quiet. */
     private fun output() {
         val now = link.nowNs()
         val last = lastOutputNs
-        val typed = awaitingAnswer && pending == null
-        val quiet = last != null && now - last >= ANSWER_GAP_MS * 1_000_000
         lastOutputNs = now
-        if (typed) awaitingAnswer = false
-        if (typed || quiet) link.answering(typed)
+        if (last != null && now - last >= ANSWER_GAP_MS * 1_000_000) afterQuiet = true
+        if (awaitingAnswer && pending == null) {
+            awaitingAnswer = false
+            afterQuiet = false
+            link.answering(true)
+        }
+    }
+
+    /** Taps after a pause are the same task going on; words after one may answer something the user said. */
+    private fun reply(text: String) {
+        if (afterQuiet) {
+            afterQuiet = false
+            link.answering(false)
+        }
+        link.reply(text)
     }
 
     private fun onLabel(m: JSONObject) {
@@ -241,7 +253,7 @@ internal class SkydiveSession(
         val text = (m.optJSONObject("label")?.optString("text") ?: (label as? String) ?: m.optString("text")).trim()
         if (text.isEmpty() || text.length > 8192) return
         device.banner(text)
-        link.reply(text)
+        reply(text)
     }
 
     private fun onError(m: JSONObject) {
@@ -427,7 +439,7 @@ internal class SkydiveSession(
                 val text = c.optString("text").trim()
                 if (text.isEmpty() || text.length > 8192) return done(Status.FAILED)
                 device.banner(text)
-                link.reply(text)
+                reply(text)
                 done(Status.SUCCEEDED)
             }
             "computer.ink" -> done(ink(c, picture ?: pictures.newest()))
@@ -765,7 +777,7 @@ internal class SkydiveSession(
                 if (notes.any { it.text == text && abs(it.x - x) < 24 && abs(it.y - y) < 24 }) return Status.SUCCEEDED
                 notes += Note(text, x, y, now)
                 device.note(text, x, y, color(c.optString("color"), WHITE), (size ?: 24f) * scale)
-                link.reply(text)
+                reply(text)
             }
         }
         return Status.SUCCEEDED
