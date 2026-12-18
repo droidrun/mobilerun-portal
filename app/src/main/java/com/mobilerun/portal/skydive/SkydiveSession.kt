@@ -43,6 +43,15 @@ internal interface Link {
 
     /** Ask for a new picture of the screen as soon as possible. */
     fun wantFrame()
+
+    /** Words ChatGPT shows the user (a label or a written note), for reading aloud. */
+    fun reply(text: String)
+
+    /**
+     * ChatGPT started a new answer: its first output after a typed instruction ([typed]), or its first
+     * words after a quiet spell, which in voice mode is how an answer to something the user said begins.
+     */
+    fun answering(typed: Boolean)
     fun log(line: String)
 }
 
@@ -96,6 +105,9 @@ internal class SkydiveSession(
     private val scrolled = HashSet<Long>()
     private var sleeping: Pair<() -> Unit, (Status) -> Unit>? = null
     private val notes = ArrayList<Note>()
+    private var awaitingAnswer = false
+    private var lastOutputNs: Long? = null
+    private var afterQuiet = false
     private var handshake: (() -> Unit)? = null
 
     private val hasPointer get() = !pointerX.isNaN()
@@ -155,6 +167,7 @@ internal class SkydiveSession(
                 .put("submission_id", submissionId))
         ) return false
         pending = Pending(eventId, submissionId, link.after(HANDSHAKE_MS) { end("ChatGPT didn't receive the message", false) })
+        awaitingAnswer = true
         if (active) interrupt("new instruction")
         return true
     }
@@ -211,11 +224,36 @@ internal class SkydiveSession(
         activate()
     }
 
+    /** Output from ChatGPT. Spoken requests aren't announced, so a new answer shows only as words after quiet. */
+    private fun output() {
+        val now = link.nowNs()
+        val last = lastOutputNs
+        lastOutputNs = now
+        if (last != null && now - last >= ANSWER_GAP_MS * 1_000_000) afterQuiet = true
+        if (awaitingAnswer && pending == null) {
+            awaitingAnswer = false
+            afterQuiet = false
+            link.answering(true)
+        }
+    }
+
+    /** Taps after a pause are the same task going on; words after one may answer something the user said. */
+    private fun reply(text: String) {
+        if (afterQuiet) {
+            afterQuiet = false
+            link.answering(false)
+        }
+        link.reply(text)
+    }
+
     private fun onLabel(m: JSONObject) {
+        output()
         if (safetyCheck != null || pending != null) return
         val label = m.opt("label")
         val text = (m.optJSONObject("label")?.optString("text") ?: (label as? String) ?: m.optString("text")).trim()
-        if (text.isNotEmpty() && text.length <= 8192) device.banner(text)
+        if (text.isEmpty() || text.length > 8192) return
+        device.banner(text)
+        reply(text)
     }
 
     private fun onError(m: JSONObject) {
@@ -240,6 +278,7 @@ internal class SkydiveSession(
         lastBatch = seq
         val updates = m.optJSONArray("updates") ?: return
         val count = min(updates.length(), 128)
+        if (count > 0) output()
         // A turn's end runs after the commands before it in its batch, but nothing queued earlier.
         val ending = (0 until count).any { i ->
             updates.optJSONObject(i)?.takeIf { it.optString("op") == "ready" }?.optJSONObject("command")?.optString("type") in TERMINAL
@@ -400,6 +439,7 @@ internal class SkydiveSession(
                 val text = c.optString("text").trim()
                 if (text.isEmpty() || text.length > 8192) return done(Status.FAILED)
                 device.banner(text)
+                reply(text)
                 done(Status.SUCCEEDED)
             }
             "computer.ink" -> done(ink(c, picture ?: pictures.newest()))
@@ -737,6 +777,7 @@ internal class SkydiveSession(
                 if (notes.any { it.text == text && abs(it.x - x) < 24 && abs(it.y - y) < 24 }) return Status.SUCCEEDED
                 notes += Note(text, x, y, now)
                 device.note(text, x, y, color(c.optString("color"), WHITE), (size ?: 24f) * scale)
+                reply(text)
             }
         }
         return Status.SUCCEEDED
@@ -782,6 +823,8 @@ internal class SkydiveSession(
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val BLUE = 0xFF3D7BFF.toInt()
         private val TERMINAL = setOf("computer.stop", "computer.hangup")
+        /** Silence from ChatGPT that separates one answer from the next. */
+        const val ANSWER_GAP_MS = 2_000L
         private val KEY_TYPES = setOf("computer.press", "computer.hotkey", "computer.hold", "computer.release")
 
         private val named = mapOf(

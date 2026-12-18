@@ -112,6 +112,17 @@ class SkydiveSessionTest {
             logs += line
         }
         var frames = 0
+        val replies = mutableListOf<String>()
+        override fun reply(text: String) {
+            replies += text
+        }
+
+        /** Each new answer: how many replies came before it, and whether it followed typing. */
+        val answers = mutableListOf<Pair<Int, Boolean>>()
+        override fun answering(typed: Boolean) {
+            answers += replies.size to typed
+        }
+
         override fun wantFrame() {
             frames++
         }
@@ -402,6 +413,76 @@ class SkydiveSessionTest {
         )
         assertEquals(listOf("note 391", "erase", "stroke 3"), rig.actions)
         assertEquals(List(6) { "succeeded" } + "failed", rig.results())
+    }
+
+    @Test
+    fun labelsAndNotesAreReadAloudOnce() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        val note = """{"type":"computer.ink","tool":"text1","points":["40,470"],"text":"391"}"""
+        rig.ready(10L to """{"type":"computer.label","text":"Which one?"}""", 10L to note, 10L to note)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Settings"}}""")
+        assertEquals(listOf("Which one?", "391", "Opening Settings"), rig.replies)
+        assertTrue(rig.answers.isEmpty())
+    }
+
+    @Test
+    fun typedInstructionIsAnsweredByTheFirstOutputAfterItsReceipt() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.label","text":"Opening Settings"}""")
+        assertTrue(rig.session.say("Open Clock instead"))
+        val typed = rig.sent.last()
+        // Output still on its way before ChatGPT has the instruction belongs to the old request.
+        rig.receive("""{"type":"computer.commands","batch_seq":1,"updates":[{"op":"begin","command_id":"b1","command_type":"computer.move"}]}""")
+        rig.receive("""{"type":"input.accepted","client_event_id":"${typed.getString("event_id")}","delivery":"inference_transport"}""")
+        assertTrue(rig.answers.isEmpty())
+        rig.ready(10L to move(1, 1))
+        rig.ready(10L to move(2, 2))
+        assertEquals(listOf(1 to true), rig.answers)
+    }
+
+    @Test
+    fun outputAfterAQuietSpellIsANewAnswer() {
+        val rig = Rig()
+        rig.start()
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"A long story"}}""")
+        rig.advance(SkydiveSession.ANSWER_GAP_MS - 1)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Same answer"}}""")
+        assertTrue(rig.answers.isEmpty())
+        rig.advance(SkydiveSession.ANSWER_GAP_MS)
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Done"}}""")
+        assertEquals(listOf(2 to false), rig.answers)
+        assertEquals(listOf("A long story", "Same answer", "Done"), rig.replies)
+    }
+
+    @Test
+    fun tapsAfterAQuietSpellDontCutTheReply() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.label","text":"Your move"}""")
+        rig.advance(SkydiveSession.ANSWER_GAP_MS)
+        rig.picture(20)
+        rig.ready(20L to move(1, 1), 20L to click)
+        assertTrue(rig.answers.isEmpty())
+        // The first words after the pause still count as a new answer.
+        rig.ready(20L to """{"type":"computer.label","text":"I won"}""")
+        rig.advance(SkydiveSession.RESULT_AFTER_INPUT_MS)
+        assertEquals(listOf("Your move", "I won"), rig.replies)
+        assertEquals(listOf(1 to false), rig.answers)
+    }
+
+    @Test
+    fun safetyNoticeIsNotReadAloud() {
+        val rig = Rig()
+        rig.start()
+        rig.receive("""{"type":"computer.safety.started","check_id":"s1"}""")
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Hidden while checking"}}""")
+        assertTrue("banner ${SkydiveSession.SAFETY_BANNER}" in rig.actions)
+        assertTrue(rig.replies.isEmpty())
     }
 
     @Test

@@ -56,4 +56,12 @@ internal object SkydiveState {
     fun setEffort(context: Context, value: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("effort", value).apply()
     }
+
+    /** Leave the microphone open while a reply is read aloud, relying on the phone's echo cancellation. */
+    fun keepListening(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep_listening", false)
+
+    fun setKeepListening(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep_listening", value).apply()
+    }
 }
