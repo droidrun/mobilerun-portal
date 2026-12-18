@@ -11,6 +11,8 @@ import android.os.Process
 import android.os.SystemClock
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextLanguage
 import androidx.annotation.RequiresApi
 import com.google.mediapipe.tasks.audio.texttospeech.SynthesisOptions
 import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeech
@@ -19,6 +21,7 @@ import com.google.mediapipe.tasks.audio.texttospeech.TtsStream
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -223,6 +226,7 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     private fun speakSystem(text: String, turn: Int) {
         if (systemFailed) return
         val tts = system ?: openSystem() ?: return
+        useLanguage(tts, languageOf(text))
         val done = CountDownLatch(1)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
@@ -237,6 +241,28 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         if (!live(turn)) tts.stop()
         // Speech runs near 15 characters a second; this only guards against a lost callback.
         done.await(5_000L + text.length * 150L, TimeUnit.MILLISECONDS)
+    }
+
+    /** Android's on-device guess at the reply's language. */
+    private fun languageOf(text: String): Locale? {
+        val guesses = runCatching {
+            val classifier = app.getSystemService(TextClassificationManager::class.java)?.textClassifier
+            val result = classifier?.detectLanguage(TextLanguage.Request.Builder(text).build())
+            (0 until (result?.localeHypothesisCount ?: 0)).map { i ->
+                result!!.getLocale(i).let { it.toLocale() to result.getConfidenceScore(it) }
+            }
+        }.getOrDefault(emptyList())
+        return ReplyLanguage.pick(guesses, text)
+    }
+
+    /** Reads in the reply's language when the engine has it, else in the engine's default voice. */
+    private fun useLanguage(tts: SystemTts, language: Locale?) {
+        if (language != null && tts.isLanguageAvailable(language) >= SystemTts.LANG_AVAILABLE) {
+            tts.setLanguage(language)
+            Log.d(TAG, "System voice in ${language.toLanguageTag()}")
+        } else {
+            tts.defaultVoice?.let { tts.voice = it }
+        }
     }
 
     private fun openSystem(): SystemTts? {
