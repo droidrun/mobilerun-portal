@@ -125,9 +125,11 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
             val ok = runCatching { speakPhonon(p, text, turn) }
                 .onFailure { if (live(turn)) Log.w(TAG, "Phonon failed: ${it.message}") }
                 .isSuccess
-            if (ok || !live(turn)) return
+            if (!ok && live(turn)) speakSystem(text, turn)
+        } else {
+            speakSystem(text, turn)
         }
-        speakSystem(text, turn)
+        if (!closed && cut != turn) Log.d(TAG, "Stopped: ChatGPT moved on")
     }
 
     private fun live(turn: Int) = !closed && cut == turn
@@ -176,8 +178,7 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
             }
             out?.let { t ->
                 drain(t, frames, turn)
-                if (!live(turn)) Log.d(TAG, "Stopped: ChatGPT moved on")
-                else Log.d(TAG, "Phonon: ${frames * 1000 / t.sampleRate} ms of speech, synthesis $synthMs ms, underruns ${t.underrunCount}")
+                if (live(turn)) Log.d(TAG, "Phonon: ${frames * 1000 / t.sampleRate} ms of speech, synthesis $synthMs ms, underruns ${t.underrunCount}")
             }
         } finally {
             stream = null
