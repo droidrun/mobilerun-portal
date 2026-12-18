@@ -46,6 +46,9 @@ internal interface Link {
 
     /** Words ChatGPT shows the user (a label or a written note), for reading aloud. */
     fun reply(text: String)
+
+    /** ChatGPT started answering a new request: stop reading out replies to the old one. */
+    fun hush()
     fun log(line: String)
 }
 
@@ -99,6 +102,12 @@ internal class SkydiveSession(
     private val scrolled = HashSet<Long>()
     private var sleeping: Pair<() -> Unit, (Status) -> Unit>? = null
     private val notes = ArrayList<Note>()
+    private var awaitingAnswer = false
+
+    /** Events sent lately, so receipts for them are never taken for the user speaking. */
+    private val sentIds = object : LinkedHashMap<String, Unit>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 512
+    }
     private var handshake: (() -> Unit)? = null
 
     private val hasPointer get() = !pointerX.isNaN()
@@ -128,7 +137,7 @@ internal class SkydiveSession(
                 val outcome = m.optString("outcome")
                 if (outcome != "allowed") end(if (outcome == "blocked") "ChatGPT stopped for safety" else "ChatGPT's safety check didn't pass", false)
             }
-            "tool.call" -> link.send(JSONObject()
+            "tool.call" -> send(JSONObject()
                 .put("type", "tool.result.submit")
                 .put("call_id", m.optString("call_id"))
                 .put("status", "failed")
@@ -150,7 +159,7 @@ internal class SkydiveSession(
         if (closed || !created || pending != null || t.isEmpty() || t.length > 8192) return false
         val eventId = newId()
         val submissionId = newId()
-        if (!link.send(JSONObject()
+        if (!send(JSONObject()
                 .put("type", "input.text.append")
                 .put("source", "typed")
                 .put("text", t)
@@ -158,6 +167,7 @@ internal class SkydiveSession(
                 .put("submission_id", submissionId))
         ) return false
         pending = Pending(eventId, submissionId, link.after(HANDSHAKE_MS) { end("ChatGPT didn't receive the message", false) })
+        awaitingAnswer = true
         if (active) interrupt("new instruction")
         return true
     }
@@ -183,7 +193,7 @@ internal class SkydiveSession(
         closed = true
         handshake?.invoke()
         pending?.cancel?.invoke()
-        if (sendClose && (active || pending != null)) link.send(JSONObject().put("type", "session.close").put("event_id", newId()))
+        if (sendClose && (active || pending != null)) send(JSONObject().put("type", "session.close").put("event_id", newId()))
         pending = null
         link.ended(message, accessDenied)
     }
@@ -205,8 +215,16 @@ internal class SkydiveSession(
     }
 
     private fun onReceipt(m: JSONObject) {
-        val p = pending ?: return
-        if (m.optString("client_event_id") != p.eventId) return
+        val id = m.optString("client_event_id")
+        val p = pending
+        if (p == null || id != p.eventId) {
+            // A receipt for nothing we sent is a spoken turn: ChatGPT took what the user said as a request.
+            if (active && m.optString("delivery") == "inference_transport" && id !in sentIds) {
+                awaitingAnswer = true
+                link.log("Heard the user")
+            }
+            return
+        }
         val sub = m.opt("submission_id")
         if (sub != null && sub != JSONObject.NULL && sub != p.submissionId) return
         p.cancel()
@@ -214,8 +232,21 @@ internal class SkydiveSession(
         activate()
     }
 
+    /** The first output after new input from the user ends what was being read out about the old request. */
+    private fun answering() {
+        if (!awaitingAnswer || pending != null) return
+        awaitingAnswer = false
+        link.hush()
+    }
+
+    private fun send(m: JSONObject): Boolean {
+        m.optString("event_id").takeIf { it.isNotEmpty() }?.let { sentIds[it] = Unit }
+        return link.send(m)
+    }
+
     private fun onLabel(m: JSONObject) {
         if (safetyCheck != null || pending != null) return
+        answering()
         val label = m.opt("label")
         val text = (m.optJSONObject("label")?.optString("text") ?: (label as? String) ?: m.optString("text")).trim()
         if (text.isEmpty() || text.length > 8192) return
@@ -245,6 +276,7 @@ internal class SkydiveSession(
         lastBatch = seq
         val updates = m.optJSONArray("updates") ?: return
         val count = min(updates.length(), 128)
+        if ((0 until count).any { updates.optJSONObject(it)?.optString("op") in ANSWER_OPS }) answering()
         // A turn's end runs after the commands before it in its batch, but nothing queued earlier.
         val ending = (0 until count).any { i ->
             updates.optJSONObject(i)?.takeIf { it.optString("op") == "ready" }?.optJSONObject("command")?.optString("type") in TERMINAL
@@ -347,7 +379,7 @@ internal class SkydiveSession(
     private fun result(id: String, status: Status) {
         val r = JSONObject().put("command_id", id).put("status", status.wire)
         status.code?.let { r.put("code", it) }
-        link.send(JSONObject()
+        send(JSONObject()
             .put("type", "computer.command.results")
             .put("results", JSONArray().put(r))
             .put("held_modifiers", JSONArray())
@@ -789,6 +821,7 @@ internal class SkydiveSession(
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val BLUE = 0xFF3D7BFF.toInt()
         private val TERMINAL = setOf("computer.stop", "computer.hangup")
+        private val ANSWER_OPS = setOf("begin", "ready")
         private val KEY_TYPES = setOf("computer.press", "computer.hotkey", "computer.hold", "computer.release")
 
         private val named = mapOf(

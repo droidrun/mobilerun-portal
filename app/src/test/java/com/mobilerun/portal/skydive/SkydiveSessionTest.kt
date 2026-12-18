@@ -117,6 +117,12 @@ class SkydiveSessionTest {
             replies += text
         }
 
+        /** How many replies had been given at each hush. */
+        val hushes = mutableListOf<Int>()
+        override fun hush() {
+            hushes += replies.size
+        }
+
         override fun wantFrame() {
             frames++
         }
@@ -418,6 +424,51 @@ class SkydiveSessionTest {
         rig.ready(10L to """{"type":"computer.label","text":"Which one?"}""", 10L to note, 10L to note)
         rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Settings"}}""")
         assertEquals(listOf("Which one?", "391", "Opening Settings"), rig.replies)
+        assertTrue(rig.hushes.isEmpty())
+    }
+
+    @Test
+    fun answerToATypedInstructionCutsTheOldReply() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.label","text":"Opening Settings"}""")
+        assertTrue(rig.session.say("Open Clock instead"))
+        val typed = rig.sent.last()
+        // Output still on its way before ChatGPT has the instruction belongs to the old request.
+        rig.receive("""{"type":"computer.commands","batch_seq":1,"updates":[{"op":"begin","command_id":"b1","command_type":"computer.move"}]}""")
+        assertTrue(rig.hushes.isEmpty())
+        rig.receive("""{"type":"input.accepted","client_event_id":"${typed.getString("event_id")}","submission_id":"${typed.getString("submission_id")}"}""")
+        assertTrue(rig.hushes.isEmpty())
+        rig.ready(10L to move(1, 1))
+        rig.ready(10L to move(2, 2))
+        assertEquals(listOf(1), rig.hushes)
+    }
+
+    @Test
+    fun answerToASpokenTurnCutsTheOldReply() {
+        val rig = Rig()
+        rig.start()
+        rig.receive("""{"type":"input.accepted","client_event_id":"spoken1","delivery":"inference_transport"}""")
+        assertTrue("Heard the user" in rig.logs)
+        assertTrue(rig.hushes.isEmpty())
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Opening Clock"}}""")
+        rig.receive("""{"type":"computer.label.updated","label":{"text":"Clock is open"}}""")
+        assertEquals(listOf(0), rig.hushes)
+        assertEquals(listOf("Opening Clock", "Clock is open"), rig.replies)
+    }
+
+    @Test
+    fun receiptsForOurOwnResultsAreNotTheUserSpeaking() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(1, 1))
+        val results = rig.sent.last { it.optString("type") == "computer.command.results" }
+        rig.receive("""{"type":"input.accepted","client_event_id":"${results.getString("event_id")}","delivery":"inference_transport"}""")
+        rig.ready(10L to move(2, 2))
+        assertFalse("Heard the user" in rig.logs)
+        assertTrue(rig.hushes.isEmpty())
     }
 
     @Test

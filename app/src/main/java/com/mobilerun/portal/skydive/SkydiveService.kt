@@ -232,6 +232,10 @@ class SkydiveService : Service() {
             voice?.say(text)
         }
 
+        override fun hush() {
+            voice?.hush()
+        }
+
         override fun wantFrame() {
             lastNudgeNs = System.nanoTime()
             main.post { overlay?.nudge() }

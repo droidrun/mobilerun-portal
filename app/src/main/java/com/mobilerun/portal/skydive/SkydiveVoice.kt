@@ -43,6 +43,8 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         .setAudioAttributes(attributes)
         .build()
     @Volatile private var closed = false
+    /** Bumped by [hush]; a reply started under an older value stops. */
+    @Volatile private var cut = 0
     @Volatile private var stream: TtsStream? = null
     @Volatile private var track: AudioTrack? = null
     @Volatile private var system: SystemTts? = null
@@ -57,6 +59,16 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     fun say(text: String) {
         if (closed || !replies.offer(text, System.nanoTime())) return
         synchronized(lock) { lock.notifyAll() }
+    }
+
+    /** ChatGPT moved on to a new request: stop the reply being read and drop the ones waiting. */
+    fun hush() {
+        if (closed) return
+        cut++
+        replies.clear()
+        stream?.cancel()
+        track?.let { runCatching { it.pause(); it.flush() } }
+        system?.let { runCatching { it.stop() } }
     }
 
     /** Stops talking at once; the voices are let go on the voice thread. */
@@ -105,17 +117,20 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     }
 
     private fun speak(text: String) {
+        val turn = cut
         loadPhonon()
         val p = phonon
         // Phonon only speaks English; anything else goes to the system voice.
         if (p != null && text.none { it.isLetter() && it.code > 127 }) {
-            val ok = runCatching { speakPhonon(p, text) }
-                .onFailure { Log.w(TAG, "Phonon failed: ${it.message}") }
+            val ok = runCatching { speakPhonon(p, text, turn) }
+                .onFailure { if (live(turn)) Log.w(TAG, "Phonon failed: ${it.message}") }
                 .isSuccess
-            if (ok || closed) return
+            if (ok || !live(turn)) return
         }
-        speakSystem(text)
+        speakSystem(text, turn)
     }
+
+    private fun live(turn: Int) = !closed && cut == turn
 
     private fun loadPhonon() {
         if (phonon != null || phononFailed || closed || !PhononModel.ready(app)) return
@@ -136,7 +151,7 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         if (phonon != null) Log.i(TAG, "Phonon loaded in ${SystemClock.elapsedRealtime() - started} ms")
     }
 
-    private fun speakPhonon(p: TextToSpeech, text: String) {
+    private fun speakPhonon(p: TextToSpeech, text: String, turn: Int) {
         val started = SystemClock.elapsedRealtime()
         val s = p.openStream(text, SynthesisOptions(), true)
         stream = s
@@ -144,7 +159,7 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         var frames = 0L
         var synthMs = 0L
         try {
-            while (!closed) {
+            while (live(turn)) {
                 val before = SystemClock.elapsedRealtime()
                 val chunk = s.readNext() ?: break
                 synthMs += SystemClock.elapsedRealtime() - before
@@ -160,14 +175,17 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
                 frames += samples.size
             }
             out?.let { t ->
-                drain(t, frames)
-                Log.d(TAG, "Phonon: ${frames * 1000 / t.sampleRate} ms of speech, synthesis $synthMs ms, underruns ${t.underrunCount}")
+                drain(t, frames, turn)
+                if (!live(turn)) Log.d(TAG, "Stopped: ChatGPT moved on")
+                else Log.d(TAG, "Phonon: ${frames * 1000 / t.sampleRate} ms of speech, synthesis $synthMs ms, underruns ${t.underrunCount}")
             }
         } finally {
             stream = null
             runCatching { s.close() }
             out?.let {
                 track = null
+                // stop() would still play what is buffered.
+                if (!live(turn)) runCatching { it.pause(); it.flush() }
                 runCatching { it.stop() }
                 it.release()
             }
@@ -188,15 +206,15 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
             .build()
     }
 
-    /** Waits until everything written has been heard, or the voice is closed. */
-    private fun drain(t: AudioTrack, frames: Long) {
+    /** Waits until everything written has been heard, or the reply is cut. */
+    private fun drain(t: AudioTrack, frames: Long, turn: Int) {
         val deadline = SystemClock.elapsedRealtime() + frames * 1000 / t.sampleRate + 1_000
-        while (!closed && t.playbackHeadPosition.toLong() < frames && SystemClock.elapsedRealtime() < deadline) {
+        while (live(turn) && t.playbackHeadPosition.toLong() < frames && SystemClock.elapsedRealtime() < deadline) {
             Thread.sleep(20)
         }
     }
 
-    private fun speakSystem(text: String) {
+    private fun speakSystem(text: String, turn: Int) {
         if (systemFailed) return
         val tts = system ?: openSystem() ?: return
         val done = CountDownLatch(1)
@@ -209,7 +227,8 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) = done.countDown()
         })
-        if (closed || tts.speak(text, SystemTts.QUEUE_FLUSH, null, UUID.randomUUID().toString()) != SystemTts.SUCCESS) return
+        if (!live(turn) || tts.speak(text, SystemTts.QUEUE_FLUSH, null, UUID.randomUUID().toString()) != SystemTts.SUCCESS) return
+        if (!live(turn)) tts.stop()
         // Speech runs near 15 characters a second; this only guards against a lost callback.
         done.await(5_000L + text.length * 150L, TimeUnit.MILLISECONDS)
     }
