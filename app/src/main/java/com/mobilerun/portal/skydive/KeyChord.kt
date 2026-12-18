@@ -52,6 +52,7 @@ internal data class KeyChord(val key: String, val cmd: Boolean = false, val ctrl
             var shift = false
             var fn = false
             var key: String? = null
+            var capital = false
             for (raw in tokens) {
                 val token = if (raw.isBlank()) raw else raw.trim().lowercase()
                 when (modifiers[token]) {
@@ -60,9 +61,14 @@ internal data class KeyChord(val key: String, val cmd: Boolean = false, val ctrl
                     'a' -> alt = true
                     's' -> shift = true
                     '-' -> fn = true
-                    else -> key = aliases[token] ?: token
+                    else -> {
+                        key = aliases[token] ?: token
+                        capital = raw.length == 1 && raw[0].isUpperCase()
+                    }
                 }
             }
+            // A capital letter on its own means Shift; with Cmd, Ctrl or Alt it's just the letter key.
+            if (capital && !cmd && !ctrl && !alt) shift = true
             if (fn && key == "backspace") key = "forward_delete"
             return key?.let { KeyChord(it, cmd, ctrl, alt, shift) }
         }
