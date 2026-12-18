@@ -64,8 +64,11 @@ internal class DeviceHands(
      * Gestures reach the screen a little later, on the main thread. By then the turn may have moved on or a
      * protected screen opened: refuse them then, except a lift that ends a touch already down.
      */
-    private fun dispatch(gesture: GestureDescription, path: FloatArray, lifting: Boolean = false, done: (Outcome) -> Unit) {
-        val reply = back(done)
+    private fun dispatch(gesture: GestureDescription, path: FloatArray, lifting: Boolean = false, done: (Outcome) -> Unit) =
+        inject(gesture, path, lifting, back(done))
+
+    /** Like [dispatch], but [reply] runs on the main thread, which outlives the session worker. */
+    private fun inject(gesture: GestureDescription, path: FloatArray, lifting: Boolean, reply: (Outcome) -> Unit) {
         val at = turn.get()
         main.post {
             overlay.clearWay(path[0], path[1], path[path.size - 2], path[path.size - 1]) { open ->
@@ -174,9 +177,10 @@ internal class DeviceHands(
         val settle = move.continueStroke(line(ex, ey, ex, ey), 0, 160, false)
         val reply = back(done)
         val path = floatArrayOf(sx, sy, ex, ey)
-        dispatch(GestureDescription.Builder().addStroke(move).build(), path) { outcome ->
-            if (outcome != Outcome.DONE) return@dispatch reply(outcome)
-            dispatch(GestureDescription.Builder().addStroke(settle).build(), floatArrayOf(ex, ey), lifting = true) { reply(it) }
+        // The lift is chained on the main thread, so it still happens if the session ends mid-swipe.
+        inject(GestureDescription.Builder().addStroke(move).build(), path, lifting = false) { outcome ->
+            if (outcome != Outcome.DONE) return@inject reply(outcome)
+            inject(GestureDescription.Builder().addStroke(settle).build(), floatArrayOf(ex, ey), lifting = true, reply)
         }
     }
 
