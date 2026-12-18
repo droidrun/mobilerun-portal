@@ -69,7 +69,8 @@ internal class DeviceHands(
         val at = turn.get()
         main.post {
             overlay.clearWay(path[0], path[1], path[path.size - 2], path[path.size - 1]) { open ->
-                if (!open) return@clearWay reply(Outcome.REFUSED)
+                // A lift still goes through after Stop: it only releases a touch that is already down.
+                if (!open && !lifting) return@clearWay reply(Outcome.REFUSED)
                 if (!lifting && (turn.get() != at || !canControl())) {
                     overlay.gestureDone()
                     return@clearWay reply(Outcome.REFUSED)

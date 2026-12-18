@@ -152,7 +152,7 @@ internal class Typist(private val service: AccessibilityService) {
         return when (k) {
             "space" -> type(" ")
             "enter" -> enter(t)
-            "tab" -> tab(t)
+            "tab" -> tab(t, back = chord.shift)
             "backspace" -> if (chord.alt) send(t, KeyEvent.KEYCODE_DEL, KeyEvent.META_CTRL_ON) else delete(t, before = true)
             "forward_delete" -> delete(t, before = false)
             "left", "right", "up", "down" -> {
@@ -235,13 +235,17 @@ internal class Typist(private val service: AccessibilityService) {
         return if (node.performAction(AccessibilityAction.ACTION_IME_ENTER.id)) Outcome.DONE else Outcome.REFUSED
     }
 
-    private fun tab(t: Target): Outcome {
+    /** Tab moves to the next field, Shift+Tab to the previous one. */
+    private fun tab(t: Target, back: Boolean): Outcome {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val c = t.ime as? Connection
             val ic = c?.currentInputConnection
             if (ic != null) {
-                if (c.editor?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_NEXT) ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
-                else sendTo(ic, KeyEvent.KEYCODE_TAB, 0)
+                when {
+                    back -> sendTo(ic, KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON)
+                    c.editor?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_NEXT -> ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
+                    else -> sendTo(ic, KeyEvent.KEYCODE_TAB, 0)
+                }
                 return Outcome.DONE
             }
         }
