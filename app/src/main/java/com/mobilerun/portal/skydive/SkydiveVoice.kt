@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -83,6 +84,8 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
     }
 
     private fun run() {
+        // Synthesis has to keep ahead of playback even while a game loads the CPU.
+        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         try {
             loadPhonon()
             while (!closed) {
@@ -203,7 +206,8 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
                 .setSampleRate(rate)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build())
-            .setBufferSizeInBytes(maxOf(min * 2, rate / 5 * 4))
+            // Room for two seconds of speech, so synthesis that stalls for a moment doesn't break it up.
+            .setBufferSizeInBytes(maxOf(min * 2, rate * 4 * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
     }
