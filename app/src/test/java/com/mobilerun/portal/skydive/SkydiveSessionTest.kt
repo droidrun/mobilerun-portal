@@ -35,9 +35,11 @@ class SkydiveSessionTest {
             now += holdMs * ms
             done(Outcome.DONE)
         }
+        var deferDown = false
+        var pendingDown: (() -> Unit)? = null
         override fun touchDown(x: Float, y: Float, done: (Outcome) -> Unit) {
             actions += "down ${x.toInt()},${y.toInt()}"
-            done(Outcome.DONE)
+            if (deferDown) pendingDown = { done(Outcome.DONE) } else done(Outcome.DONE)
         }
         override fun touchMove(x: Float, y: Float, done: (Outcome) -> Unit) {
             actions += "move ${x.toInt()},${y.toInt()}"
@@ -221,6 +223,22 @@ class SkydiveSessionTest {
         rig.advance(400)
         assertEquals(listOf("down 21,21", "move 41,61", "up"), rig.actions)
         assertEquals(List(5) { "succeeded" }, rig.results())
+    }
+
+    @Test
+    fun pressInterruptedMidwayLetsGo() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferDown = true
+        rig.ready(10L to move(10, 10), 10L to """{"type":"computer.drag","button":"left"}""")
+        rig.session.windowChanged()
+        rig.pendingDown!!()
+        assertEquals("cancel", rig.actions.last())
+        assertEquals(listOf("succeeded", "skipped"), rig.results())
+        rig.picture(11)
+        rig.ready(11L to move(20, 30))
+        assertFalse(rig.actions.any { it.startsWith("move") })
     }
 
     @Test

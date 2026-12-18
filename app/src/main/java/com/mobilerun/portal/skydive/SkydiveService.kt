@@ -68,11 +68,12 @@ class SkydiveService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val pictures = Pictures()
     private var peer: SkydivePeer? = null
-    private var session: SkydiveSession? = null
+    @Volatile private var session: SkydiveSession? = null
     private var overlay: SkydiveOverlay? = null
     private var a11y: AccessibilityService? = null
     private var muted = false
-    private var finished = false
+    @Volatile private var finished = false
+    @Volatile private var cancelled = false
     private var started = false
     private var wobble: Runnable? = null
     private var pictureW = 0
@@ -86,6 +87,8 @@ class SkydiveService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 if (!started) stopSelf()
+                cancelled = true
+                if (started && session == null) abandonSetup()
                 worker.post { finish(null, false, userStop = true) }
             }
             ACTION_SAY -> {
@@ -101,14 +104,16 @@ class SkydiveService : Service() {
 
     private fun begin(intent: Intent) {
         if (started) {
-            // The previous session is still shutting down: ask again once it has gone.
-            if (finished) main.postDelayed({ startForegroundService(intent) }, 400)
+            // The previous session is still shutting down: keep the foreground promise, then ask again once it has gone.
+            if (finished || cancelled) {
+                goForeground()
+                main.postDelayed({ startForegroundService(intent) }, 400)
+            }
             return
         }
         started = true
         current = this
-        startForeground(NOTIFICATION_ID, notification(getString(R.string.skydive_connecting)),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        goForeground()
         SkydiveState.set(SkydiveState.Phase.Connecting)
         val projection = intent.getParcelableExtra<Intent>(EXTRA_PROJECTION)
         val service = MobilerunAccessibilityService.getInstance()
@@ -125,13 +130,25 @@ class SkydiveService : Service() {
         worker.post { connect(service, view, projection) }
     }
 
+    private fun goForeground() = startForeground(NOTIFICATION_ID, notification(getString(R.string.skydive_connecting)),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+
+    /** Stop while connecting: the worker may be waiting on the network, so let go of the screen right away. */
+    private fun abandonSetup() {
+        Signaling.cancel()
+        overlay?.close()
+        overlay = null
+        SkydiveState.set(SkydiveState.Phase.Idle)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
     private fun connect(service: AccessibilityService, view: SkydiveOverlay, projection: Intent) {
         try {
             var token = ChatGptAccount.accessToken(this)
             val link = SkydivePeer(this, true, projection, pictures, peerEvents)
             peer = link
             val offer = link.offer()
-            if (finished) return
+            if (cancelled) return
             val effort = SkydiveState.effort(this)
             val ua = "MobilerunPortal/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})"
             val answer = try {
@@ -141,18 +158,21 @@ class SkydiveService : Service() {
                 token = ChatGptAccount.accessToken(this, force = true)
                 Signaling.open(token.access, offer, effort, ua)
             }
-            if (finished) return
+            if (cancelled) return
             link.answer(answer.sdp)
             val s = SkydiveSession(true, answer.sessionId, pictures, DeviceHands(service, view, worker), sessionLink)
             session = s
             s.start(null)
-        } catch (e: Signaling.Refused) {
-            finish(e.message, e.accessDenied, userStop = false)
-        } catch (e: ChatGptAccount.SignInError) {
-            finish(e.message, false, userStop = false)
         } catch (e: Exception) {
-            Log.w(TAG, "Couldn't start", e)
-            finish(e.message ?: getString(R.string.skydive_error_generic), false, userStop = false)
+            when {
+                cancelled -> finish(null, false, userStop = true)
+                e is Signaling.Refused -> finish(e.message, e.accessDenied, userStop = false)
+                e is ChatGptAccount.SignInError -> finish(e.message, false, userStop = false)
+                else -> {
+                    Log.w(TAG, "Couldn't start", e)
+                    finish(e.message ?: getString(R.string.skydive_error_generic), false, userStop = false)
+                }
+            }
         }
     }
 

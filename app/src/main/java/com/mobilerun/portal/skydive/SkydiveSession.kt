@@ -544,7 +544,13 @@ internal class SkydiveSession(
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
+        val runEpoch = epoch
         device.touchDown(x, y) { outcome ->
+            // Interrupted while pressing: let go rather than leave a stale drag held.
+            if (outcome == Outcome.DONE && (closed || epoch != runEpoch)) {
+                device.touchCancel()
+                return@touchDown done(Status.SKIPPED)
+            }
             if (outcome == Outcome.DONE) {
                 val cancel = link.after(HOLD_LIMIT_MS) {
                     if (held != null) {

@@ -20,6 +20,9 @@ internal object Signaling {
 
     class Answer(val sessionId: String, val sdp: String)
 
+    /** Abort a session request in flight. */
+    fun cancel() = http.dispatcher.cancelAll()
+
     class Refused(val accessDenied: Boolean, val unauthorized: Boolean, message: String) : Exception(message)
 
     fun body(offerSdp: String, effort: String): String = JSONObject()
