@@ -111,7 +111,12 @@ internal class SkydiveOverlay(
         dockParams = p
     }
 
+    /** Closed overlays never let a gesture through: the session has ended. Main thread only. */
+    var closed = false
+        private set
+
     fun close() {
+        closed = true
         main.removeCallbacks(restoreDock)
         main.removeCallbacks(bannerDone)
         pointer.stop()
@@ -159,15 +164,16 @@ internal class SkydiveOverlay(
      * Touches injected by the accessibility service land on the topmost window. When one is aimed at
      * the dock, make the dock untouchable for the length of the gesture so the app below receives it.
      */
-    fun clearWay(x: Float, y: Float, x2: Float = x, y2: Float = y, then: () -> Unit) {
+    fun clearWay(x: Float, y: Float, x2: Float = x, y2: Float = y, then: (open: Boolean) -> Unit) {
+        if (closed) return then(false)
         main.removeCallbacks(restoreDock)
-        if (dock.parent == null || !dock.isShown) return then()
+        if (dock.parent == null || !dock.isShown) return then(true)
         val at = IntArray(2).also(dock::getLocationOnScreen)
         val m = dp(6)
         val area = Box((at[0] - m).toFloat(), (at[1] - m).toFloat(), (at[0] + dock.width + m).toFloat(), (at[1] + dock.height + m).toFloat())
-        if (!Geometry.pathEntersBox(floatArrayOf(x, y, x2, y2), 0f, area)) return then()
+        if (!Geometry.pathEntersBox(floatArrayOf(x, y, x2, y2), 0f, area)) return then(true)
         setDockTouchable(false)
-        main.postDelayed(then, 50)
+        main.postDelayed({ then(!closed) }, 50)
     }
 
     fun gestureDone() {

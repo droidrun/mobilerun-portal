@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,6 +19,7 @@ import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -67,7 +69,12 @@ internal object ChatGptAccount {
 
     // --- Sign-in -------------------------------------------------------------------------------
 
-    class Pending(val authorizeUrl: Uri, internal val verifier: String, internal val state: String)
+    class Pending(val authorizeUrl: Uri, internal val verifier: String, internal val state: String) {
+        @Volatile internal var cancelled = false
+        @Volatile internal var call: Call? = null
+    }
+
+    @Volatile private var attempt: Pending? = null
 
     fun begin(): Pending {
         val verifier = randomToken(32)
@@ -99,6 +106,7 @@ internal object ChatGptAccount {
         }
         listening?.close()
         listening = server
+        attempt = pending
         try {
             server.soTimeout = LISTEN_MS
             ready()
@@ -121,18 +129,26 @@ internal object ChatGptAccount {
                     respond(it.getOutputStream(), 200, if (code != null) "signed-in" else "failed")
                     if (code == null) throw SignInError("Sign-in was cancelled")
                     server.close()
-                    val tokens = exchangeWithRetry(code, pending.verifier)
-                    synchronized(store) { save(context, tokens) }
+                    val tokens = exchangeWithRetry(code, pending)
+                    synchronized(store) {
+                        if (pending.cancelled) throw CancellationException()
+                        save(context, tokens)
+                    }
                     return tokens
                 }
             }
         } finally {
             server.close()
             if (listening === server) listening = null
+            if (attempt === pending) attempt = null
         }
     }
 
     fun cancel() {
+        attempt?.let {
+            it.cancelled = true
+            it.call?.cancel()
+        }
         runCatching { listening?.close() }
     }
 
@@ -157,19 +173,22 @@ internal object ChatGptAccount {
     }
 
     /** The browser may still be in front, where background network can be held back briefly. */
-    private fun exchangeWithRetry(code: String, verifier: String): Tokens {
-        repeat(2) {
+    private fun exchangeWithRetry(code: String, pending: Pending): Tokens {
+        var tries = 0
+        while (true) {
             try {
-                return exchange(code, verifier)
+                return exchange(code, pending)
             } catch (e: SignInError) {
-                if (e.message != UNREACHABLE) throw e
+                if (pending.cancelled) throw CancellationException()
+                if (e.message != UNREACHABLE || ++tries > 2) throw e
                 Thread.sleep(1_500)
             }
         }
-        return exchange(code, verifier)
     }
 
-    private fun exchange(code: String, verifier: String): Tokens {
+    private fun exchange(code: String, pending: Pending): Tokens {
+        if (pending.cancelled) throw CancellationException()
+        val verifier = pending.verifier
         val form = FormBody.Builder()
             .add("grant_type", "authorization_code")
             .add("code", code)
@@ -177,7 +196,7 @@ internal object ChatGptAccount {
             .add("client_id", CLIENT_ID)
             .add("code_verifier", verifier)
             .build()
-        return tokenRequest(Request.Builder().url("$ISSUER/oauth/token").post(form).build(), null)
+        return tokenRequest(Request.Builder().url("$ISSUER/oauth/token").post(form).build(), null) { pending.call = it }
     }
 
     // --- Tokens ----------------------------------------------------------------------------------
@@ -219,9 +238,9 @@ internal object ChatGptAccount {
         }
     }
 
-    private fun tokenRequest(request: Request, previous: Tokens?): Tokens {
+    private fun tokenRequest(request: Request, previous: Tokens?, track: (Call) -> Unit = {}): Tokens {
         val body = try {
-            http.newCall(request).execute().use { response ->
+            http.newCall(request).also(track).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     if (response.code == 400 || response.code == 401) throw SignInError("Signed out by ChatGPT, sign in again")

@@ -57,7 +57,8 @@ internal class DeviceHands(
     private fun dispatch(gesture: GestureDescription, path: FloatArray, done: (Outcome) -> Unit) {
         val reply = back(done)
         main.post {
-            overlay.clearWay(path[0], path[1], path[path.size - 2], path[path.size - 1]) {
+            overlay.clearWay(path[0], path[1], path[path.size - 2], path[path.size - 1]) { open ->
+                if (!open) return@clearWay reply(Outcome.REFUSED)
                 val ok = service.dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(g: GestureDescription) {
                         overlay.gestureDone()
@@ -164,12 +165,15 @@ internal class DeviceHands(
     }
 
     override fun type(text: String, done: (Outcome) -> Unit) {
-        main.post { session.post { done(runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED)) } }
+        main.post {
+            val open = !overlay.closed
+            session.post { done(if (open) runCatching { typist.type(text) }.getOrDefault(Outcome.REFUSED) else Outcome.REFUSED) }
+        }
     }
 
     override fun key(chord: KeyChord, done: (Outcome) -> Unit) {
         main.post {
-            val o = runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
+            val o = if (overlay.closed) Outcome.REFUSED else runCatching { typist.key(chord) }.getOrDefault(Outcome.REFUSED)
             // Let the app apply the key before the next picture counts as fresh.
             session.postDelayed({ done(o) }, if (o == Outcome.DONE) 30 else 0)
         }
