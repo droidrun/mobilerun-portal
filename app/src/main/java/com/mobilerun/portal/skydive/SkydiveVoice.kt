@@ -127,14 +127,15 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         val turn = cut
         loadPhonon()
         val p = phonon
+        val language = languageOf(text)
         // Phonon only speaks English; anything else goes to the system voice.
-        if (p != null && text.none { it.isLetter() && it.code > 127 }) {
+        if (p != null && ReplyLanguage.forPhonon(language, text)) {
             val ok = runCatching { speakPhonon(p, text, turn) }
                 .onFailure { if (live(turn)) Log.w(TAG, "Phonon failed: ${it.message}") }
                 .isSuccess
-            if (!ok && live(turn)) speakSystem(text, turn)
+            if (!ok && live(turn)) speakSystem(text, language, turn)
         } else {
-            speakSystem(text, turn)
+            speakSystem(text, language, turn)
         }
         if (!closed && cut != turn) Log.d(TAG, "Stopped: ChatGPT moved on")
     }
@@ -223,10 +224,10 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         }
     }
 
-    private fun speakSystem(text: String, turn: Int) {
+    private fun speakSystem(text: String, language: Locale?, turn: Int) {
         if (systemFailed) return
         val tts = system ?: openSystem() ?: return
-        useLanguage(tts, languageOf(text))
+        useLanguage(tts, language)
         val done = CountDownLatch(1)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
