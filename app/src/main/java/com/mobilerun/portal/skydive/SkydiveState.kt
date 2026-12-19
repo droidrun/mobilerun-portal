@@ -59,7 +59,7 @@ internal object SkydiveState {
 
     /** Leave the microphone open while a reply is read aloud, relying on the phone's echo cancellation. */
     fun keepListening(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep_listening", false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep_listening", true)
 
     fun setKeepListening(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep_listening", value).apply()
