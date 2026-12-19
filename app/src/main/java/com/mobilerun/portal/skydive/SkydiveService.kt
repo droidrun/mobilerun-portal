@@ -155,7 +155,7 @@ class SkydiveService : Service() {
     private fun connect(service: AccessibilityService, view: SkydiveOverlay, projection: Intent) {
         try {
             var token = ChatGptAccount.accessToken(this)
-            PhononModel.fetch(this)
+            if (SkydiveState.speakReplies(this)) PhononModel.fetch(this)
             voice = SkydiveVoice(this) { on -> worker.post { speaking = on; applyMic() } }
             val link = SkydivePeer(this, true, projection, pictures, peerEvents)
             peer = link
@@ -229,7 +229,7 @@ class SkydiveService : Service() {
         }
 
         override fun reply(text: String) {
-            voice?.say(text)
+            if (SkydiveState.speakReplies(this@SkydiveService)) voice?.say(text)
         }
 
         override fun answering(typed: Boolean) {

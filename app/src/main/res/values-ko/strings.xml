@@ -693,6 +693,7 @@
     <string name="skydive_effort_low">빠르게</string>
     <string name="skydive_effort_medium">균형</string>
     <string name="skydive_effort_high">꼼꼼하게</string>
+    <string name="skydive_speak_replies">답변 소리 내어 읽기</string>
     <string name="skydive_speaking_title">ChatGPT가 말하는 동안</string>
     <string name="skydive_speaking_pause">마이크 일시 중지</string>
     <string name="skydive_speaking_listen">계속 듣기</string>
