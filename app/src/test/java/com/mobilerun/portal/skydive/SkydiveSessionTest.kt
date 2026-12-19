@@ -193,18 +193,80 @@ class SkydiveSessionTest {
     }
 
     @Test
-    fun picturesFromBeforeAnInputAreSkipped() {
+    fun tapsPlannedOnOnePictureRunOneAfterAnother() {
         val rig = Rig()
         rig.start()
         rig.picture(10)
         rig.ready(10L to move(100, 200), 10L to click)
         rig.advance(500)
+        rig.picture(11)
+        // More taps planned on the first picture, then one on a picture taken during the run.
+        rig.ready(10L to move(300, 300), 10L to click, 10L to move(50, 50), 10L to click)
+        rig.advance(500)
+        rig.ready(11L to move(20, 20), 11L to click)
+        rig.advance(500)
+        assertEquals(listOf("tap 201,401 45", "tap 601,601 45", "tap 101,101 45", "tap 41,41 45"), rig.actions)
+        assertEquals(List(8) { "succeeded" }, rig.results())
+    }
+
+    @Test
+    fun aTapPlannedOnAnOlderPictureThanTheLastTapIsSkipped() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.picture(11)
+        rig.ready(11L to move(100, 200), 11L to click)
+        rig.advance(500)
         rig.ready(10L to move(300, 300), 10L to click)
         assertEquals(1, rig.actions.size)
         assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped"), rig.results())
-        rig.picture(11)
-        rig.ready(11L to move(300, 300), 11L to click)
+        rig.picture(12)
+        rig.ready(12L to move(300, 300), 12L to click)
         assertEquals(2, rig.actions.size)
+    }
+
+    @Test
+    fun onlyTapsFollowATapOnTheSamePicture() {
+        val scroll = """{"type":"computer.scroll","dx":0,"dy":-300}"""
+        val longPress = """{"type":"computer.click","button":"right"}"""
+        for (other in listOf(scroll, """{"type":"computer.text","text":"hi"}""", longPress, """{"type":"computer.drag"}""")) {
+            val rig = Rig()
+            rig.start()
+            rig.picture(10)
+            rig.ready(10L to move(100, 200), 10L to click)
+            rig.advance(500)
+            rig.ready(10L to other)
+            rig.advance(500)
+            assertEquals(other, listOf("tap 201,401 45"), rig.actions)
+            assertEquals(other, listOf("succeeded", "succeeded", "skipped"), rig.results())
+        }
+    }
+
+    @Test
+    fun aCommandLeftOutEndsTheRunOfTaps() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(100, 200), 10L to click)
+        rig.advance(500)
+        // The tap after the typing was planned as if the typing had happened.
+        rig.ready(10L to """{"type":"computer.text","text":"hi"}""", 10L to move(300, 300), 10L to click)
+        rig.advance(500)
+        assertEquals(1, rig.actions.size)
+        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped", "skipped"), rig.results())
+    }
+
+    @Test
+    fun aNewWindowEndsTheRunOfTaps() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(100, 200), 10L to click)
+        rig.advance(500)
+        rig.session.windowChanged()
+        rig.ready(10L to move(300, 300), 10L to click)
+        rig.advance(500)
+        assertEquals(1, rig.actions.count { it.startsWith("tap") })
     }
 
     @Test
@@ -214,10 +276,10 @@ class SkydiveSessionTest {
         rig.picture(10)
         rig.ready(10L to move(100, 200), 10L to click)
         rig.advance(200)
-        rig.ready(10L to move(300, 300), 10L to click)
+        rig.ready(10L to """{"type":"computer.text","text":"hi"}""", 10L to move(300, 300), 10L to click)
         rig.advance(200)
         assertEquals(1, rig.actions.size)
-        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped"), rig.results())
+        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped", "skipped"), rig.results())
     }
 
     @Test
@@ -229,8 +291,11 @@ class SkydiveSessionTest {
         rig.advance(300)
         assertEquals(2, rig.actions.count { it.startsWith("tap") })
         assertEquals(listOf("succeeded", "succeeded", "succeeded"), rig.results())
+        // A third click is a tap of its own.
         rig.ready(10L to click)
-        assertEquals(listOf("succeeded", "succeeded", "succeeded", "skipped"), rig.results())
+        rig.advance(300)
+        assertEquals(3, rig.actions.count { it.startsWith("tap") })
+        assertEquals(List(4) { "succeeded" }, rig.results())
     }
 
     @Test

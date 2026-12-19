@@ -351,6 +351,7 @@ internal class SkydiveSession(
                 continue
             }
             if (r.epoch < epoch || pending != null || safetyCheck != null) {
+                pictures.endBurst()
                 result(r.id, Status.SKIPPED)
                 continue
             }
@@ -361,7 +362,10 @@ internal class SkydiveSession(
                 if (closed) return@execute
                 result(r.id, status)
                 log(r, status)
-                if (status != Status.SUCCEEDED) lastTap = null
+                if (status != Status.SUCCEEDED) {
+                    lastTap = null
+                    pictures.endBurst()
+                }
                 if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
                 pump()
             }
@@ -390,6 +394,7 @@ internal class SkydiveSession(
 
     private fun interrupt(reason: String) {
         epoch++
+        pictures.endBurst()
         device.interrupted()
         link.log("Interrupt: $reason")
         modifiers.clear()
@@ -454,13 +459,16 @@ internal class SkydiveSession(
 
     private fun fresh(p: Pictures.Picture?) = p != null && pictures.isFresh(p)
 
+    /** Taps planned on one picture run one after another, as long as none of them is left out. */
+    private fun tappable(p: Pictures.Picture?) = p != null && (pictures.isFresh(p) || pictures.inBurst(p))
+
     /**
      * After a real input, earlier pictures are out of date. Ask for a new one and hold the result back
      * briefly, so the next picture the server sees after the result already shows the outcome.
      */
-    private fun settled(outcome: Outcome, quick: Boolean = false, then: (Status) -> Unit) {
+    private fun settled(outcome: Outcome, quick: Boolean = false, tapOn: Pictures.Picture? = null, then: (Status) -> Unit) {
         if (outcome != Outcome.DONE) return then(status(outcome))
-        pictures.inputDone(link.nowNs())
+        pictures.inputDone(link.nowNs(), tapOn)
         if (quick) return then(Status.SUCCEEDED)
         link.after(FRAME_AFTER_INPUT_MS) { if (!closed) link.wantFrame() }
         link.after(RESULT_AFTER_INPUT_MS) { if (!closed) then(Status.SUCCEEDED) }
@@ -487,7 +495,7 @@ internal class SkydiveSession(
         movedSinceTap = true
         val h = held
         val p = picture ?: h?.anchor ?: return done(Status.SKIPPED)
-        if (h == null && !fresh(p)) return done(Status.SKIPPED)
+        if (h == null && !tappable(p)) return done(Status.SKIPPED)
         val curX = if (hasPointer) toPictureX(pointerX, p) else null
         val curY = if (hasPointer) toPictureY(pointerY, p) else null
         val x = axis(r.command.opt("x"), curX) ?: return done(Status.FAILED)
@@ -529,7 +537,9 @@ internal class SkydiveSession(
         val now = link.nowNs()
         val second = button == "left" && previous != null && !previous.paired && !movedSinceTap &&
             previous.stamp == r.stamp && previous.x == x && previous.y == y && now - previous.endNs <= DOUBLE_TAP_LIMIT_NS
-        if (!second && !fresh(picture)) return done(Status.SKIPPED)
+        // A long press opens something new, so it needs a current picture and nothing follows it blind.
+        val usable = if (button == "left") tappable(picture) else fresh(picture)
+        if (!second && !usable) return done(Status.SKIPPED)
         if (!device.canControl()) return done(Status.SKIPPED)
         val hold = if (button == "right") LONG_PRESS_MS else TAP_MS
         // The first of two clicks on one picture is a double tap in the making: don't hold it back.
@@ -546,7 +556,7 @@ internal class SkydiveSession(
                     lastTap = if (second) previous!!.also { it.paired = true } else if (button == "left") Tap(r.stamp ?: -1, x, y, end) else null
                     movedSinceTap = false
                 }
-                settled(outcome, quick = pairing, then = done)
+                settled(outcome, quick = pairing, tapOn = picture.takeIf { button == "left" }, then = done)
             }
         }
         val wait = if (second) DOUBLE_TAP_GAP_NS - (now - previous!!.endNs) else 0
@@ -562,7 +572,7 @@ internal class SkydiveSession(
 
     private fun doubleClick(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
         if (!aimFromCommand(r.command, picture) || !hasPointer) return done(Status.FAILED)
-        if (!fresh(picture) || !device.canControl()) return done(Status.SKIPPED)
+        if (!tappable(picture) || !device.canControl()) return done(Status.SKIPPED)
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
@@ -579,7 +589,7 @@ internal class SkydiveSession(
                 device.tap(x, y, TAP_MS) { secondTap ->
                     chainStamp = null
                     lastTap = null
-                    settled(secondTap, then = done)
+                    settled(secondTap, tapOn = picture, then = done)
                 }
             }
         }
