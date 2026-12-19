@@ -97,6 +97,8 @@ internal class SkydiveSession(
     private var pointerX = Float.NaN
     private var pointerY = Float.NaN
     private var held: Held? = null
+    private val outbox = ArrayList<JSONObject>()
+    private var batching = 0
     private val modifiers = LinkedHashSet<String>()
     private var modifierBudget: (() -> Unit)? = null
     private var chainStamp: Long? = null
@@ -190,6 +192,7 @@ internal class SkydiveSession(
     private fun finish(message: String?, accessDenied: Boolean, sendClose: Boolean) {
         if (closed) return
         interrupt("session end")
+        flush()
         closed = true
         handshake?.invoke()
         pending?.cancel?.invoke()
@@ -342,15 +345,16 @@ internal class SkydiveSession(
         finish(null, false, sendClose = true)
     }
 
-    private fun pump() {
+    private fun pump(): Unit = batch {
         while (!running && !closed) {
-            val r = queue.removeFirstOrNull() ?: return
+            val r = queue.removeFirstOrNull() ?: return@batch
             val type = r.command.optString("type")
             if (type in TERMINAL && r.epoch >= 0) {
                 terminal(r.id, type)
                 continue
             }
             if (r.epoch < epoch || pending != null || safetyCheck != null) {
+                pictures.endBurst()
                 result(r.id, Status.SKIPPED)
                 continue
             }
@@ -359,11 +363,16 @@ internal class SkydiveSession(
             execute(r) { status ->
                 running = false
                 if (closed) return@execute
-                result(r.id, status)
-                log(r, status)
-                if (status != Status.SUCCEEDED) lastTap = null
-                if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
-                pump()
+                batch {
+                    result(r.id, status)
+                    log(r, status)
+                    if (status != Status.SUCCEEDED) {
+                        lastTap = null
+                        pictures.endBurst()
+                    }
+                    if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
+                    pump()
+                }
             }
         }
     }
@@ -381,15 +390,35 @@ internal class SkydiveSession(
     private fun result(id: String, status: Status) {
         val r = JSONObject().put("command_id", id).put("status", status.wire)
         status.code?.let { r.put("code", it) }
-        link.send(JSONObject()
-            .put("type", "computer.command.results")
-            .put("results", JSONArray().put(r))
-            .put("held_modifiers", JSONArray())
-            .put("event_id", newId()))
+        outbox += r
+        if (batching == 0) flush()
+    }
+
+    /** Results that come up together go out as one message: ChatGPT ends a session that sends too many at once. */
+    private inline fun batch(block: () -> Unit) {
+        batching++
+        try {
+            block()
+        } finally {
+            if (--batching == 0) flush()
+        }
+    }
+
+    private fun flush() {
+        for (part in outbox.chunked(RESULTS_PER_MESSAGE)) {
+            if (part.size > 1) link.log("${part.size} results in one message")
+            link.send(JSONObject()
+                .put("type", "computer.command.results")
+                .put("results", JSONArray(part))
+                .put("held_modifiers", JSONArray())
+                .put("event_id", newId()))
+        }
+        outbox.clear()
     }
 
     private fun interrupt(reason: String) {
         epoch++
+        pictures.endBurst()
         device.interrupted()
         link.log("Interrupt: $reason")
         modifiers.clear()
@@ -454,13 +483,16 @@ internal class SkydiveSession(
 
     private fun fresh(p: Pictures.Picture?) = p != null && pictures.isFresh(p)
 
+    /** Taps planned on one picture run one after another, as long as none of them is left out. */
+    private fun tappable(p: Pictures.Picture?) = p != null && (pictures.isFresh(p) || pictures.inBurst(p))
+
     /**
      * After a real input, earlier pictures are out of date. Ask for a new one and hold the result back
      * briefly, so the next picture the server sees after the result already shows the outcome.
      */
-    private fun settled(outcome: Outcome, quick: Boolean = false, then: (Status) -> Unit) {
+    private fun settled(outcome: Outcome, quick: Boolean = false, tapOn: Pictures.Picture? = null, then: (Status) -> Unit) {
         if (outcome != Outcome.DONE) return then(status(outcome))
-        pictures.inputDone(link.nowNs())
+        pictures.inputDone(link.nowNs(), tapOn)
         if (quick) return then(Status.SUCCEEDED)
         link.after(FRAME_AFTER_INPUT_MS) { if (!closed) link.wantFrame() }
         link.after(RESULT_AFTER_INPUT_MS) { if (!closed) then(Status.SUCCEEDED) }
@@ -487,7 +519,7 @@ internal class SkydiveSession(
         movedSinceTap = true
         val h = held
         val p = picture ?: h?.anchor ?: return done(Status.SKIPPED)
-        if (h == null && !fresh(p)) return done(Status.SKIPPED)
+        if (h == null && !tappable(p)) return done(Status.SKIPPED)
         val curX = if (hasPointer) toPictureX(pointerX, p) else null
         val curY = if (hasPointer) toPictureY(pointerY, p) else null
         val x = axis(r.command.opt("x"), curX) ?: return done(Status.FAILED)
@@ -529,7 +561,9 @@ internal class SkydiveSession(
         val now = link.nowNs()
         val second = button == "left" && previous != null && !previous.paired && !movedSinceTap &&
             previous.stamp == r.stamp && previous.x == x && previous.y == y && now - previous.endNs <= DOUBLE_TAP_LIMIT_NS
-        if (!second && !fresh(picture)) return done(Status.SKIPPED)
+        // A long press opens something new, so it needs a current picture and nothing follows it blind.
+        val usable = if (button == "left") tappable(picture) else fresh(picture)
+        if (!second && !usable) return done(Status.SKIPPED)
         if (!device.canControl()) return done(Status.SKIPPED)
         val hold = if (button == "right") LONG_PRESS_MS else TAP_MS
         // The first of two clicks on one picture is a double tap in the making: don't hold it back.
@@ -546,7 +580,7 @@ internal class SkydiveSession(
                     lastTap = if (second) previous!!.also { it.paired = true } else if (button == "left") Tap(r.stamp ?: -1, x, y, end) else null
                     movedSinceTap = false
                 }
-                settled(outcome, quick = pairing, then = done)
+                settled(outcome, quick = pairing, tapOn = picture.takeIf { button == "left" }, then = done)
             }
         }
         val wait = if (second) DOUBLE_TAP_GAP_NS - (now - previous!!.endNs) else 0
@@ -562,7 +596,7 @@ internal class SkydiveSession(
 
     private fun doubleClick(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
         if (!aimFromCommand(r.command, picture) || !hasPointer) return done(Status.FAILED)
-        if (!fresh(picture) || !device.canControl()) return done(Status.SKIPPED)
+        if (!tappable(picture) || !device.canControl()) return done(Status.SKIPPED)
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
@@ -579,7 +613,7 @@ internal class SkydiveSession(
                 device.tap(x, y, TAP_MS) { secondTap ->
                     chainStamp = null
                     lastTap = null
-                    settled(secondTap, then = done)
+                    settled(secondTap, tapOn = picture, then = done)
                 }
             }
         }
@@ -812,6 +846,7 @@ internal class SkydiveSession(
         private val LOGGED_FIELDS = setOf("x", "y", "button", "dx", "dy", "duration_ms", "ms", "gesture", "tool", "color", "size")
         const val HANDSHAKE_MS = 15_000L
         const val HOLD_LIMIT_MS = 10_000L
+        const val RESULTS_PER_MESSAGE = 64
         const val TAP_MS = 45L
         const val LONG_PRESS_MS = 600L
         const val DOUBLE_TAP_GAP_NS = 60_000_000L

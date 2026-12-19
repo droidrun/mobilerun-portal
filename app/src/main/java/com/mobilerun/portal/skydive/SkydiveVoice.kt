@@ -1,5 +1,6 @@
 package com.mobilerun.portal.skydive
 
+import android.icu.text.Transliterator
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -126,10 +127,12 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         val turn = reply.generation
         loadPhonon()
         val p = phonon
-        val language = languageOf(text)
+        val reading = ReplyLanguage.reading(text, ::toLatin, ::guesses)
+        val language = reading.language
+        val words = reading.phonon
         // Phonon only speaks English; anything else goes to the system voice.
-        if (p != null && ReplyLanguage.forPhonon(language, text)) {
-            val ok = runCatching { speakPhonon(p, text, turn) }
+        if (p != null && words != null) {
+            val ok = runCatching { speakPhonon(p, words, turn) }
                 .onFailure { if (live(turn)) Log.w(TAG, "Phonon failed: ${it.message}") }
                 .isSuccess
             if (!ok && live(turn)) speakSystem(text, language, turn)
@@ -247,17 +250,19 @@ internal class SkydiveVoice(context: Context, private val speaking: (Boolean) ->
         done.await(5_000L + text.length * 150L, TimeUnit.MILLISECONDS)
     }
 
-    /** Android's on-device guess at the reply's language. */
-    private fun languageOf(text: String): Locale? {
-        val guesses = runCatching {
-            val classifier = app.getSystemService(TextClassificationManager::class.java)?.textClassifier
-            val result = classifier?.detectLanguage(TextLanguage.Request.Builder(text).build())
-            (0 until (result?.localeHypothesisCount ?: 0)).map { i ->
-                result!!.getLocale(i).let { it.toLocale() to result.getConfidenceScore(it) }
-            }
-        }.getOrDefault(emptyList())
-        return ReplyLanguage.pick(guesses, text)
-    }
+    /** Android's on-device guesses at the language of [text]. */
+    private fun guesses(text: String): List<Pair<Locale, Float>> = runCatching {
+        val classifier = app.getSystemService(TextClassificationManager::class.java)?.textClassifier
+        val result = classifier?.detectLanguage(TextLanguage.Request.Builder(text).build())
+        (0 until (result?.localeHypothesisCount ?: 0)).map { i ->
+            result!!.getLocale(i).let { it.toLocale() to result.getConfidenceScore(it) }
+        }
+    }.getOrDefault(emptyList())
+
+    /** Other scripts in Latin letters, where Android can write them. */
+    private fun toLatin(text: String): String? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
+        else runCatching { Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(text) }.getOrNull()
 
     /** Reads in the reply's language when the engine has it, else in the engine's default voice. */
     private fun useLanguage(tts: SystemTts, language: Locale?) {

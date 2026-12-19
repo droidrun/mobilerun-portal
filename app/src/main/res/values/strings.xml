@@ -692,6 +692,7 @@
     <string name="skydive_effort_low">Fast</string>
     <string name="skydive_effort_medium">Balanced</string>
     <string name="skydive_effort_high">Thorough</string>
+    <string name="skydive_speak_replies">Read replies aloud</string>
     <string name="skydive_speaking_title">While ChatGPT speaks</string>
     <string name="skydive_speaking_pause">Pause the microphone</string>
     <string name="skydive_speaking_listen">Keep listening</string>
