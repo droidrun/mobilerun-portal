@@ -331,7 +331,7 @@ class SkydiveService : Service() {
         onSpeaker = audio.setCommunicationDevice(speaker)
     }
 
-    /** Unless the user chose to keep listening, the microphone rests while a reply is read aloud. */
+    /** The microphone rests while a reply is read aloud if the user chose to pause it. */
     private fun applyMic() {
         val on = !muted && !(speaking && !SkydiveState.keepListening(this))
         peer?.setMicOn(on)
