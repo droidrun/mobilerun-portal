@@ -159,8 +159,13 @@ class SkydiveSessionTest {
             receive(JSONObject().put("type", "computer.commands").put("batch_seq", batch++).put("updates", updates).toString())
         }
 
-        fun results() = sent.filter { it.optString("type") == "computer.command.results" }
-            .map { it.getJSONArray("results").getJSONObject(0).getString("status") }
+        /** One list of statuses per message sent. */
+        fun resultMessages() = sent.filter { it.optString("type") == "computer.command.results" }.map { m ->
+            val list = m.getJSONArray("results")
+            (0 until list.length()).map { list.getJSONObject(it).getString("status") }
+        }
+
+        fun results() = resultMessages().flatten()
 
         fun start() {
             session.start(null)
@@ -428,6 +433,54 @@ class SkydiveSessionTest {
         rig.advance(300)
         assertEquals(1, rig.actions.count { it.startsWith("tap") })
         assertEquals(listOf("succeeded", "skipped"), rig.results())
+    }
+
+    @Test
+    fun resultsThatComeUpTogetherGoOutAsOneMessage() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        // Planned while the key is still going down, so their results come up the moment it is done.
+        rig.ready(
+            10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""",
+            10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""",
+        )
+        rig.ready(10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""")
+        assertEquals(emptyList<List<String>>(), rig.resultMessages())
+        rig.pendingKey!!()
+        rig.advance(200)
+        assertEquals(listOf(4), rig.resultMessages().map { it.size })
+    }
+
+    @Test
+    fun aResultOnItsOwnIsSentAtOnce() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        rig.advance(200)
+        rig.picture(11)
+        rig.ready(11L to """{"type":"computer.press","key":"b"}""")
+        rig.advance(200)
+        assertEquals(listOf(listOf("succeeded"), listOf("succeeded")), rig.resultMessages())
+    }
+
+    @Test
+    fun resultsStillWaitingGoOutBeforeTheSessionCloses() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(
+            10L to """{"type":"computer.press","key":"a"}""",
+            10L to """{"type":"computer.hangup"}""",
+        )
+        rig.advance(200)
+        val types = rig.sent.map { it.optString("type") }
+        assertEquals("session.close", types.last())
+        assertEquals(listOf(listOf("succeeded", "succeeded")), rig.resultMessages())
+        assertTrue(types.indexOf("computer.command.results") < types.indexOf("session.close"))
     }
 
     @Test

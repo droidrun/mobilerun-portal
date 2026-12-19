@@ -97,6 +97,8 @@ internal class SkydiveSession(
     private var pointerX = Float.NaN
     private var pointerY = Float.NaN
     private var held: Held? = null
+    private val outbox = ArrayList<JSONObject>()
+    private var batching = 0
     private val modifiers = LinkedHashSet<String>()
     private var modifierBudget: (() -> Unit)? = null
     private var chainStamp: Long? = null
@@ -190,6 +192,7 @@ internal class SkydiveSession(
     private fun finish(message: String?, accessDenied: Boolean, sendClose: Boolean) {
         if (closed) return
         interrupt("session end")
+        flush()
         closed = true
         handshake?.invoke()
         pending?.cancel?.invoke()
@@ -342,9 +345,9 @@ internal class SkydiveSession(
         finish(null, false, sendClose = true)
     }
 
-    private fun pump() {
+    private fun pump(): Unit = batch {
         while (!running && !closed) {
-            val r = queue.removeFirstOrNull() ?: return
+            val r = queue.removeFirstOrNull() ?: return@batch
             val type = r.command.optString("type")
             if (type in TERMINAL && r.epoch >= 0) {
                 terminal(r.id, type)
@@ -360,14 +363,16 @@ internal class SkydiveSession(
             execute(r) { status ->
                 running = false
                 if (closed) return@execute
-                result(r.id, status)
-                log(r, status)
-                if (status != Status.SUCCEEDED) {
-                    lastTap = null
-                    pictures.endBurst()
+                batch {
+                    result(r.id, status)
+                    log(r, status)
+                    if (status != Status.SUCCEEDED) {
+                        lastTap = null
+                        pictures.endBurst()
+                    }
+                    if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
+                    pump()
                 }
-                if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
-                pump()
             }
         }
     }
@@ -385,11 +390,30 @@ internal class SkydiveSession(
     private fun result(id: String, status: Status) {
         val r = JSONObject().put("command_id", id).put("status", status.wire)
         status.code?.let { r.put("code", it) }
-        link.send(JSONObject()
-            .put("type", "computer.command.results")
-            .put("results", JSONArray().put(r))
-            .put("held_modifiers", JSONArray())
-            .put("event_id", newId()))
+        outbox += r
+        if (batching == 0) flush()
+    }
+
+    /** Results that come up together go out as one message: ChatGPT ends a session that sends too many at once. */
+    private inline fun batch(block: () -> Unit) {
+        batching++
+        try {
+            block()
+        } finally {
+            if (--batching == 0) flush()
+        }
+    }
+
+    private fun flush() {
+        for (part in outbox.chunked(RESULTS_PER_MESSAGE)) {
+            if (part.size > 1) link.log("${part.size} results in one message")
+            link.send(JSONObject()
+                .put("type", "computer.command.results")
+                .put("results", JSONArray(part))
+                .put("held_modifiers", JSONArray())
+                .put("event_id", newId()))
+        }
+        outbox.clear()
     }
 
     private fun interrupt(reason: String) {
@@ -822,6 +846,7 @@ internal class SkydiveSession(
         private val LOGGED_FIELDS = setOf("x", "y", "button", "dx", "dy", "duration_ms", "ms", "gesture", "tool", "color", "size")
         const val HANDSHAKE_MS = 15_000L
         const val HOLD_LIMIT_MS = 10_000L
+        const val RESULTS_PER_MESSAGE = 64
         const val TAP_MS = 45L
         const val LONG_PRESS_MS = 600L
         const val DOUBLE_TAP_GAP_NS = 60_000_000L
