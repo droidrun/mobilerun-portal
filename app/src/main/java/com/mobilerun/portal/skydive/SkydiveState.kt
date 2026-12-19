@@ -57,9 +57,17 @@ internal object SkydiveState {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("effort", value).apply()
     }
 
+    /** Read replies aloud. When off they are only shown. */
+    fun speakReplies(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("speak_replies", true)
+
+    fun setSpeakReplies(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("speak_replies", value).apply()
+    }
+
     /** Leave the microphone open while a reply is read aloud, relying on the phone's echo cancellation. */
     fun keepListening(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep_listening", false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep_listening", true)
 
     fun setKeepListening(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep_listening", value).apply()

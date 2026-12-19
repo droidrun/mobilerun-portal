@@ -159,8 +159,13 @@ class SkydiveSessionTest {
             receive(JSONObject().put("type", "computer.commands").put("batch_seq", batch++).put("updates", updates).toString())
         }
 
-        fun results() = sent.filter { it.optString("type") == "computer.command.results" }
-            .map { it.getJSONArray("results").getJSONObject(0).getString("status") }
+        /** One list of statuses per message sent. */
+        fun resultMessages() = sent.filter { it.optString("type") == "computer.command.results" }.map { m ->
+            val list = m.getJSONArray("results")
+            (0 until list.length()).map { list.getJSONObject(it).getString("status") }
+        }
+
+        fun results() = resultMessages().flatten()
 
         fun start() {
             session.start(null)
@@ -193,18 +198,80 @@ class SkydiveSessionTest {
     }
 
     @Test
-    fun picturesFromBeforeAnInputAreSkipped() {
+    fun tapsPlannedOnOnePictureRunOneAfterAnother() {
         val rig = Rig()
         rig.start()
         rig.picture(10)
         rig.ready(10L to move(100, 200), 10L to click)
         rig.advance(500)
+        rig.picture(11)
+        // More taps planned on the first picture, then one on a picture taken during the run.
+        rig.ready(10L to move(300, 300), 10L to click, 10L to move(50, 50), 10L to click)
+        rig.advance(500)
+        rig.ready(11L to move(20, 20), 11L to click)
+        rig.advance(500)
+        assertEquals(listOf("tap 201,401 45", "tap 601,601 45", "tap 101,101 45", "tap 41,41 45"), rig.actions)
+        assertEquals(List(8) { "succeeded" }, rig.results())
+    }
+
+    @Test
+    fun aTapPlannedOnAnOlderPictureThanTheLastTapIsSkipped() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.picture(11)
+        rig.ready(11L to move(100, 200), 11L to click)
+        rig.advance(500)
         rig.ready(10L to move(300, 300), 10L to click)
         assertEquals(1, rig.actions.size)
         assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped"), rig.results())
-        rig.picture(11)
-        rig.ready(11L to move(300, 300), 11L to click)
+        rig.picture(12)
+        rig.ready(12L to move(300, 300), 12L to click)
         assertEquals(2, rig.actions.size)
+    }
+
+    @Test
+    fun onlyTapsFollowATapOnTheSamePicture() {
+        val scroll = """{"type":"computer.scroll","dx":0,"dy":-300}"""
+        val longPress = """{"type":"computer.click","button":"right"}"""
+        for (other in listOf(scroll, """{"type":"computer.text","text":"hi"}""", longPress, """{"type":"computer.drag"}""")) {
+            val rig = Rig()
+            rig.start()
+            rig.picture(10)
+            rig.ready(10L to move(100, 200), 10L to click)
+            rig.advance(500)
+            rig.ready(10L to other)
+            rig.advance(500)
+            assertEquals(other, listOf("tap 201,401 45"), rig.actions)
+            assertEquals(other, listOf("succeeded", "succeeded", "skipped"), rig.results())
+        }
+    }
+
+    @Test
+    fun aCommandLeftOutEndsTheRunOfTaps() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(100, 200), 10L to click)
+        rig.advance(500)
+        // The tap after the typing was planned as if the typing had happened.
+        rig.ready(10L to """{"type":"computer.text","text":"hi"}""", 10L to move(300, 300), 10L to click)
+        rig.advance(500)
+        assertEquals(1, rig.actions.size)
+        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped", "skipped"), rig.results())
+    }
+
+    @Test
+    fun aNewWindowEndsTheRunOfTaps() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to move(100, 200), 10L to click)
+        rig.advance(500)
+        rig.session.windowChanged()
+        rig.ready(10L to move(300, 300), 10L to click)
+        rig.advance(500)
+        assertEquals(1, rig.actions.count { it.startsWith("tap") })
     }
 
     @Test
@@ -214,10 +281,10 @@ class SkydiveSessionTest {
         rig.picture(10)
         rig.ready(10L to move(100, 200), 10L to click)
         rig.advance(200)
-        rig.ready(10L to move(300, 300), 10L to click)
+        rig.ready(10L to """{"type":"computer.text","text":"hi"}""", 10L to move(300, 300), 10L to click)
         rig.advance(200)
         assertEquals(1, rig.actions.size)
-        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped"), rig.results())
+        assertEquals(listOf("succeeded", "succeeded", "skipped", "skipped", "skipped"), rig.results())
     }
 
     @Test
@@ -229,8 +296,11 @@ class SkydiveSessionTest {
         rig.advance(300)
         assertEquals(2, rig.actions.count { it.startsWith("tap") })
         assertEquals(listOf("succeeded", "succeeded", "succeeded"), rig.results())
+        // A third click is a tap of its own.
         rig.ready(10L to click)
-        assertEquals(listOf("succeeded", "succeeded", "succeeded", "skipped"), rig.results())
+        rig.advance(300)
+        assertEquals(3, rig.actions.count { it.startsWith("tap") })
+        assertEquals(List(4) { "succeeded" }, rig.results())
     }
 
     @Test
@@ -363,6 +433,54 @@ class SkydiveSessionTest {
         rig.advance(300)
         assertEquals(1, rig.actions.count { it.startsWith("tap") })
         assertEquals(listOf("succeeded", "skipped"), rig.results())
+    }
+
+    @Test
+    fun resultsThatComeUpTogetherGoOutAsOneMessage() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        // Planned while the key is still going down, so their results come up the moment it is done.
+        rig.ready(
+            10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""",
+            10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""",
+        )
+        rig.ready(10L to """{"type":"computer.move","x":{"absolute":100},"y":{"absolute":100}}""")
+        assertEquals(emptyList<List<String>>(), rig.resultMessages())
+        rig.pendingKey!!()
+        rig.advance(200)
+        assertEquals(listOf(4), rig.resultMessages().map { it.size })
+    }
+
+    @Test
+    fun aResultOnItsOwnIsSentAtOnce() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        rig.advance(200)
+        rig.picture(11)
+        rig.ready(11L to """{"type":"computer.press","key":"b"}""")
+        rig.advance(200)
+        assertEquals(listOf(listOf("succeeded"), listOf("succeeded")), rig.resultMessages())
+    }
+
+    @Test
+    fun resultsStillWaitingGoOutBeforeTheSessionCloses() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(
+            10L to """{"type":"computer.press","key":"a"}""",
+            10L to """{"type":"computer.hangup"}""",
+        )
+        rig.advance(200)
+        val types = rig.sent.map { it.optString("type") }
+        assertEquals("session.close", types.last())
+        assertEquals(listOf(listOf("succeeded", "succeeded")), rig.resultMessages())
+        assertTrue(types.indexOf("computer.command.results") < types.indexOf("session.close"))
     }
 
     @Test

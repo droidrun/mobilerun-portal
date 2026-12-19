@@ -3,7 +3,8 @@ package com.mobilerun.portal.skydive
 /**
  * The pictures sent to the server, so a command can be checked against the picture it was chosen from.
  * A picture is fresh when it was captured after the last input settled: anything older shows a screen
- * that may no longer exist. Thread-safe: the encoder registers, the session reads.
+ * that may no longer exist. Taps are the exception: ChatGPT plans several on one picture, as on a keypad,
+ * and they run one after another. Thread-safe: the encoder registers, the session reads.
  */
 internal class Pictures(
     private val keepNs: Long = 30_000_000_000,
@@ -14,6 +15,7 @@ internal class Pictures(
 
     private val list = ArrayDeque<Picture>()
     private var freshAfterNs = Long.MIN_VALUE
+    private var burstFromNs = Long.MAX_VALUE
     private var lastStamp = Long.MIN_VALUE
 
     @get:Synchronized
@@ -43,10 +45,24 @@ internal class Pictures(
     @Synchronized
     fun isFresh(p: Picture) = p.generation == generation && p.captureNs >= freshAfterNs
 
-    /** A real input finished at [atNs]: every picture captured before it settled is out of date. */
+    /** Whether a tap planned on [p] follows the last tap: [p] is the picture that tap was planned on, or a later one. */
     @Synchronized
-    fun inputDone(atNs: Long) {
+    fun inBurst(p: Picture) = p.generation == generation && p.captureNs >= burstFromNs
+
+    /**
+     * A real input finished at [atNs]: every picture captured before it settled is out of date. After a
+     * tap, [tapOn], the picture it was planned on, stays good for the taps that follow it.
+     */
+    @Synchronized
+    fun inputDone(atNs: Long, tapOn: Picture? = null) {
         freshAfterNs = maxOf(freshAfterNs, atNs + settleNs)
+        burstFromNs = tapOn?.captureNs ?: Long.MAX_VALUE
+    }
+
+    /** A command didn't run, so the taps planned after it no longer follow one another. */
+    @Synchronized
+    fun endBurst() {
+        burstFromNs = Long.MAX_VALUE
     }
 
     /** True once a picture captured after the last input has arrived. */
@@ -60,6 +76,7 @@ internal class Pictures(
     @Synchronized
     fun newGeneration() {
         generation++
+        burstFromNs = Long.MAX_VALUE
         list.clear()
     }
 }
