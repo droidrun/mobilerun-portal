@@ -339,6 +339,7 @@ class SkydiveSessionTest {
         rig.session.windowChanged()
         rig.pendingDown!!()
         assertEquals("cancel", rig.actions.last())
+        rig.advance(SkydiveSession.RESULTS_GAP_MS + 2)
         assertEquals(listOf("succeeded", "skipped"), rig.results())
         rig.picture(11)
         rig.ready(11L to move(20, 30))
@@ -646,6 +647,148 @@ class SkydiveSessionTest {
         assertFalse(rig.session.say("again"))
         rig.ready(10L to move(1, 1))
         assertEquals(listOf("skipped"), rig.results())
+    }
+
+    @Test
+    fun manyResultsTogetherGoOutInSmallMessages() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        repeat(45) { rig.ready(10L to move(100, 100)) }
+        // A safety check interrupts, so everything planned is skipped the moment the key is done.
+        rig.receive("""{"type":"computer.safety.started","check_id":"s1"}""")
+        rig.pendingKey!!()
+        rig.advance(200)
+        assertEquals(listOf(16, 16, 14), rig.resultMessages().map { it.size })
+        assertEquals(45, rig.results().count { it == "skipped" })
+    }
+
+    @Test
+    fun resultsThatFollowCloselyGoOutTogether() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        // Each arrives on its own, as when the server lets go of what it held back.
+        repeat(5) { rig.ready(9L to """{"type":"computer.press","key":"a"}""") }
+        assertEquals(listOf(1), rig.resultMessages().map { it.size })
+        rig.advance(SkydiveSession.RESULTS_GAP_MS + 2)
+        assertEquals(listOf(1, 4), rig.resultMessages().map { it.size })
+    }
+
+    @Test
+    fun anErrorWhileTheSessionRunsDropsWhatWasPlannedAndKeepsTheSession() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""", 10L to """{"type":"computer.press","key":"b"}""")
+        rig.receive("""{"type":"error","error":{"code":"limit_exceeded","message":"Too many commands are awaiting results."}}""")
+        assertTrue("Server error limit_exceeded: Too many commands are awaiting results." in rig.logs)
+        rig.pendingKey!!()
+        rig.advance(200)
+        assertEquals(null, rig.endedWith)
+        assertEquals(1, rig.actions.count { it.startsWith("key") })
+        assertEquals("skipped", rig.results().last())
+        // ChatGPT looks again and goes on.
+        rig.deferKeys = false
+        rig.picture(11)
+        rig.ready(11L to """{"type":"computer.press","key":"b"}""")
+        rig.advance(200)
+        assertEquals("succeeded", rig.results().last())
+    }
+
+    @Test
+    fun anErrorAboutTheUsersOwnInstructionEndsTheSession() {
+        val rig = Rig()
+        rig.start()
+        assertTrue(rig.session.say("go back"))
+        val text = rig.sent.last { it.optString("type") == "input.text.append" }
+        rig.receive(JSONObject().put("type", "error").put("error", JSONObject()
+            .put("code", "limit_exceeded").put("message", "x").put("client_event_id", text.getString("event_id"))).toString())
+        assertEquals("ChatGPT ended the session (limit_exceeded)", rig.endedWith?.first)
+    }
+
+    @Test
+    fun anErrorNamingTheInstructionBesideItsDetailsEndsTheSessionToo() {
+        val rig = Rig()
+        rig.start()
+        assertTrue(rig.session.say("go back"))
+        val text = rig.sent.last { it.optString("type") == "input.text.append" }
+        rig.receive(JSONObject().put("type", "error").put("client_event_id", text.getString("event_id"))
+            .put("error", JSONObject().put("code", "limit_exceeded").put("message", "x")).toString())
+        assertEquals("ChatGPT ended the session (limit_exceeded)", rig.endedWith?.first)
+    }
+
+    @Test
+    fun keysPlannedWhileEarlierOnesGoInAreNotLeftOut() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.deferKeys = true
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        // Taken while the first key is still going in, so it doesn't show it yet.
+        rig.picture(11)
+        rig.advance(5)
+        rig.deferKeys = false
+        rig.ready(11L to """{"type":"computer.press","key":"b"}""", 11L to """{"type":"computer.text","text":"cd"}""")
+        rig.pendingKey!!()
+        rig.advance(200)
+        assertEquals(3, rig.actions.size)
+        assertEquals("type cd", rig.actions.last())
+        assertEquals(listOf("succeeded", "succeeded", "succeeded"), rig.results())
+    }
+
+    @Test
+    fun aKeyLeftOutEndsTheRun() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.advance(5)
+        rig.ready(10L to """{"type":"computer.press","key":"a"}""")
+        rig.advance(200)
+        rig.controllable = false
+        rig.ready(10L to """{"type":"computer.press","key":"b"}""")
+        rig.controllable = true
+        // Typing "c" without the "b" before it would leave the wrong text.
+        rig.ready(10L to """{"type":"computer.press","key":"c"}""")
+        rig.advance(200)
+        assertEquals(1, rig.actions.count { it.startsWith("key") })
+        assertEquals(listOf("succeeded", "skipped", "skipped"), rig.results())
+    }
+
+    @Test
+    fun aTapWhoseMoveWasLeftOutIsLeftOutTooWithoutStoppingWhatFollows() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.advance(5)
+        rig.ready(10L to move(100, 200), 10L to click)
+        rig.advance(200)
+        val taps = rig.actions.count { it.startsWith("tap") }
+        // An interruption forgets the pointer, and what was planned on the old picture still comes in after it.
+        rig.receive("""{"type":"computer.safety.started","check_id":"s1"}""")
+        rig.receive("""{"type":"computer.safety.finished","check_id":"s1","outcome":"allowed"}""")
+        rig.ready(
+            10L to move(100, 300),
+            10L to click,
+            10L to """{"type":"computer.double_click"}""",
+            10L to """{"type":"computer.drag","button":"left"}""",
+        )
+        rig.advance(200)
+        assertEquals(taps, rig.actions.count { it.startsWith("tap") })
+        assertEquals(listOf("skipped", "skipped", "skipped", "skipped"), rig.results().takeLast(4))
+        assertFalse(rig.logs.any { it.startsWith("Interrupt: failed") })
+    }
+
+    @Test
+    fun aTapWithNoPointerOnACurrentPictureIsRefused() {
+        val rig = Rig()
+        rig.start()
+        rig.picture(10)
+        rig.ready(10L to click)
+        assertEquals(listOf("failed"), rig.results())
     }
 
     @Test
