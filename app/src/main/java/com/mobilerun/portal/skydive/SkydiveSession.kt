@@ -98,6 +98,8 @@ internal class SkydiveSession(
     private var pointerY = Float.NaN
     private var held: Held? = null
     private val outbox = ArrayList<JSONObject>()
+    private var lastResultsNs: Long? = null
+    private var laterFlush: (() -> Unit)? = null
     private var batching = 0
     private val modifiers = LinkedHashSet<String>()
     private var modifierBudget: (() -> Unit)? = null
@@ -192,7 +194,9 @@ internal class SkydiveSession(
     private fun finish(message: String?, accessDenied: Boolean, sendClose: Boolean) {
         if (closed) return
         interrupt("session end")
-        flush()
+        flush(all = true)
+        laterFlush?.invoke()
+        laterFlush = null
         closed = true
         handshake?.invoke()
         pending?.cancel?.invoke()
@@ -261,9 +265,19 @@ internal class SkydiveSession(
 
     private fun onError(m: JSONObject) {
         val error = m.optJSONObject("error")
-        val code = (error?.optString("code") ?: m.optString("code")).orEmpty()
-        val message = (error?.optString("message") ?: m.optString("message")).orEmpty()
-        link.log("Server error $code")
+        // Each may sit in the error itself or beside it.
+        fun field(name: String) = error?.optString(name).orEmpty().ifEmpty { m.optString(name) }
+        val code = field("code")
+        val message = field("message")
+        // Its own words say what it objected to.
+        link.log("Server error $code: ${message.take(200)}")
+        // Once a session runs, an error turns down one message or drops what ChatGPT had planned, and ChatGPT
+        // looks again. The server closes a session itself when it is over. A refused instruction still ends it.
+        if (active && pending?.eventId != field("client_event_id")) {
+            interrupt("server error")
+            pump()
+            return
+        }
         val early = !active && pending == null
         val words = "$code $message".replace(Regex("[^A-Za-z']+"), " ")
         val denied = early && Signaling.deniesAccess(words)
@@ -354,7 +368,7 @@ internal class SkydiveSession(
                 continue
             }
             if (r.epoch < epoch || pending != null || safetyCheck != null) {
-                pictures.endBurst()
+                endRuns()
                 result(r.id, Status.SKIPPED)
                 continue
             }
@@ -368,13 +382,19 @@ internal class SkydiveSession(
                     log(r, status)
                     if (status != Status.SUCCEEDED) {
                         lastTap = null
-                        pictures.endBurst()
+                        endRuns()
                     }
                     if (status == Status.FAILED && epoch == runEpoch) interrupt("failed ${r.command.optString("type")}")
                     pump()
                 }
             }
         }
+    }
+
+    /** Taps and keys planned ahead run on only while none before them was left out. */
+    private fun endRuns() {
+        pictures.endBurst()
+        chainStamp = null
     }
 
     private fun log(r: Ready, status: Status) {
@@ -394,7 +414,7 @@ internal class SkydiveSession(
         if (batching == 0) flush()
     }
 
-    /** Results that come up together go out as one message: ChatGPT ends a session that sends too many at once. */
+    /** Results that come up together go out as one message. */
     private inline fun batch(block: () -> Unit) {
         batching++
         try {
@@ -404,16 +424,31 @@ internal class SkydiveSession(
         }
     }
 
-    private fun flush() {
-        for (part in outbox.chunked(RESULTS_PER_MESSAGE)) {
+    private fun flush(all: Boolean = false) {
+        while (outbox.isNotEmpty()) {
+            val last = lastResultsNs
+            if (!all && last != null) {
+                val wait = RESULTS_GAP_MS * 1_000_000 - (link.nowNs() - last)
+                if (wait > 0) {
+                    if (laterFlush == null) {
+                        laterFlush = link.after(wait / 1_000_000 + 1) {
+                            laterFlush = null
+                            if (!closed) flush()
+                        }
+                    }
+                    return
+                }
+            }
+            val part = outbox.take(RESULTS_PER_MESSAGE)
+            repeat(part.size) { outbox.removeAt(0) }
             if (part.size > 1) link.log("${part.size} results in one message")
             link.send(JSONObject()
                 .put("type", "computer.command.results")
                 .put("results", JSONArray(part))
                 .put("held_modifiers", JSONArray())
                 .put("event_id", newId()))
+            lastResultsNs = link.nowNs()
         }
-        outbox.clear()
     }
 
     private fun interrupt(reason: String) {
@@ -554,15 +589,16 @@ internal class SkydiveSession(
         val button = r.command.optString("button", "left")
         if (button != "left" && button != "right") return done(Status.FAILED)
         if (!aimFromCommand(r.command, picture)) return done(Status.FAILED)
-        if (!hasPointer) return done(Status.FAILED)
+        // A long press opens something new, so it needs a current picture and nothing follows it blind.
+        val usable = if (button == "left") tappable(picture) else fresh(picture)
+        // With no pointer, the move before it was left out. On an out-of-date picture so is this, without stopping what follows.
+        if (!hasPointer) return done(if (usable) Status.FAILED else Status.SKIPPED)
         val x = pointerX
         val y = pointerY
         val previous = lastTap
         val now = link.nowNs()
         val second = button == "left" && previous != null && !previous.paired && !movedSinceTap &&
             previous.stamp == r.stamp && previous.x == x && previous.y == y && now - previous.endNs <= DOUBLE_TAP_LIMIT_NS
-        // A long press opens something new, so it needs a current picture and nothing follows it blind.
-        val usable = if (button == "left") tappable(picture) else fresh(picture)
         if (!second && !usable) return done(Status.SKIPPED)
         if (!device.canControl()) return done(Status.SKIPPED)
         val hold = if (button == "right") LONG_PRESS_MS else TAP_MS
@@ -595,8 +631,9 @@ internal class SkydiveSession(
     }
 
     private fun doubleClick(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
-        if (!aimFromCommand(r.command, picture) || !hasPointer) return done(Status.FAILED)
+        if (!aimFromCommand(r.command, picture)) return done(Status.FAILED)
         if (!tappable(picture) || !device.canControl()) return done(Status.SKIPPED)
+        if (!hasPointer) return done(Status.FAILED)
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
@@ -621,8 +658,8 @@ internal class SkydiveSession(
 
     private fun press(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
         if (r.command.optString("button", "left") != "left" || r.command.has("x") || r.command.has("y")) return done(Status.FAILED)
-        if (!hasPointer) return done(Status.FAILED)
         if (!fresh(picture) || !device.canControl()) return done(Status.SKIPPED)
+        if (!hasPointer) return done(Status.FAILED)
         val x = pointerX
         val y = pointerY
         device.pointer(x, y, true)
@@ -705,8 +742,13 @@ internal class SkydiveSession(
         }
     }
 
-    private fun usableForKeys(r: Ready, picture: Pictures.Picture?) =
-        fresh(picture) || (picture != null && r.stamp != null && r.stamp == chainStamp)
+    /** Keys and text planned while earlier ones were still going in belong to the same run. */
+    private fun usableForKeys(r: Ready, picture: Pictures.Picture?): Boolean {
+        if (fresh(picture)) return true
+        val stamp = r.stamp ?: return false
+        val chain = chainStamp ?: return false
+        return picture != null && stamp >= chain
+    }
 
     private fun text(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
         val text = r.command.opt("text") as? String ?: return done(Status.FAILED)
@@ -720,8 +762,12 @@ internal class SkydiveSession(
         }
     }
 
-    private fun continuesChain(r: Ready) =
-        queue.firstOrNull()?.let { it.stamp == r.stamp && it.command.optString("type") in KEY_TYPES + "computer.text" } == true
+    private fun continuesChain(r: Ready): Boolean {
+        val next = queue.firstOrNull() ?: return false
+        val stamp = r.stamp ?: return false
+        val nextStamp = next.stamp ?: return false
+        return nextStamp >= stamp && next.command.optString("type") in KEY_TYPES + "computer.text"
+    }
 
     private fun hold(r: Ready, picture: Pictures.Picture?, done: (Status) -> Unit) {
         val name = modifierName(r.command.optString("key")) ?: return done(Status.FAILED)
@@ -846,7 +892,13 @@ internal class SkydiveSession(
         private val LOGGED_FIELDS = setOf("x", "y", "button", "dx", "dy", "duration_ms", "ms", "gesture", "tool", "color", "size")
         const val HANDSHAKE_MS = 15_000L
         const val HOLD_LIMIT_MS = 10_000L
-        const val RESULTS_PER_MESSAGE = 64
+        /** The server turns down a message with 46 results; it has taken messages with 25. */
+        const val RESULTS_PER_MESSAGE = 16
+        /**
+         * It also turns down messages while too many earlier ones wait for its receipt, so results that follow
+         * closely go out together.
+         */
+        const val RESULTS_GAP_MS = 25L
         const val TAP_MS = 45L
         const val LONG_PRESS_MS = 600L
         const val DOUBLE_TAP_GAP_NS = 60_000_000L
