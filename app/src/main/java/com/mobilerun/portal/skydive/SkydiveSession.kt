@@ -265,14 +265,15 @@ internal class SkydiveSession(
 
     private fun onError(m: JSONObject) {
         val error = m.optJSONObject("error")
-        val code = (error?.optString("code") ?: m.optString("code")).orEmpty()
-        val message = (error?.optString("message") ?: m.optString("message")).orEmpty()
+        // Each may sit in the error itself or beside it.
+        fun field(name: String) = error?.optString(name).orEmpty().ifEmpty { m.optString(name) }
+        val code = field("code")
+        val message = field("message")
         // Its own words say what it objected to.
         link.log("Server error $code: ${message.take(200)}")
         // Once a session runs, an error turns down one message or drops what ChatGPT had planned, and ChatGPT
         // looks again. The server closes a session itself when it is over. A refused instruction still ends it.
-        val named = (error?.optString("client_event_id") ?: m.optString("client_event_id")).orEmpty()
-        if (active && pending?.eventId != named) {
+        if (active && pending?.eventId != field("client_event_id")) {
             interrupt("server error")
             pump()
             return

@@ -711,6 +711,17 @@ class SkydiveSessionTest {
     }
 
     @Test
+    fun anErrorNamingTheInstructionBesideItsDetailsEndsTheSessionToo() {
+        val rig = Rig()
+        rig.start()
+        assertTrue(rig.session.say("go back"))
+        val text = rig.sent.last { it.optString("type") == "input.text.append" }
+        rig.receive(JSONObject().put("type", "error").put("client_event_id", text.getString("event_id"))
+            .put("error", JSONObject().put("code", "limit_exceeded").put("message", "x")).toString())
+        assertEquals("ChatGPT ended the session (limit_exceeded)", rig.endedWith?.first)
+    }
+
+    @Test
     fun keysPlannedWhileEarlierOnesGoInAreNotLeftOut() {
         val rig = Rig()
         rig.start()
