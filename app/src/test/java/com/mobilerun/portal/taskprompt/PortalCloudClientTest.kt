@@ -577,6 +577,44 @@ class PortalCloudClientTest {
     }
 
     @Test
+    fun parseBalanceInfo_readsCreditsEntitlement() {
+        val body = """
+            {
+              "entitlements": [
+                { "key": "minutes", "entitled": true, "granted": 60, "used": 8, "remaining": 52, "unlimited": false, "nextResetAt": 1798893116582 },
+                { "key": "credits", "label": "Credits", "entitled": true, "granted": 3750, "used": 499.475844, "remaining": 3250.524156, "unlimited": false, "nextResetAt": 1798893116582 }
+              ]
+            }
+        """.trimIndent()
+
+        val result = PortalCloudClient.parseBalanceInfo(body)
+
+        requireNotNull(result)
+        assertEquals(3250, result.balance)
+        assertEquals(499, result.usage)
+        assertEquals("2027-01-02T12:31:56.582Z", result.nextReset)
+        assertFalse(result.unlimited)
+    }
+
+    @Test
+    fun parseBalanceInfo_readsUnlimitedCreditsEntitlementWithoutReset() {
+        val body = """
+            {
+              "entitlements": [
+                { "key": "credits", "entitled": true, "granted": 0, "used": 12, "remaining": 0, "unlimited": true, "nextResetAt": null }
+              ]
+            }
+        """.trimIndent()
+
+        val result = PortalCloudClient.parseBalanceInfo(body)
+
+        requireNotNull(result)
+        assertTrue(result.unlimited)
+        assertEquals(12, result.usage)
+        assertNull(result.nextReset)
+    }
+
+    @Test
     fun parseBalanceInfo_readsCommerceCreditsShape() {
         val body = """
             {

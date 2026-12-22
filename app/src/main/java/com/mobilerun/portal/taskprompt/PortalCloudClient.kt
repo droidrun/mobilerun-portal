@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
+import java.time.Instant
 import java.util.LinkedHashSet
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -631,20 +632,34 @@ class PortalCloudClient(
         }
 
         fun parseBalanceInfo(body: String): PortalBalanceInfo? {
-            // Accepts both the commerce shape {"credits":{"remaining","used","unlimited"}}
-            // and the legacy flat {"balance","usage"} shape.
+            // Reads the "credits" entry of {"entitlements":[...]}, then the older
+            // {"credits":{...}} and flat {"balance","usage"} shapes.
             return try {
                 val root = JSONObject(body)
-                val credits = root.optJSONObject("credits")
+                val credits = findEntitlement(root, "credits") ?: root.optJSONObject("credits")
                 PortalBalanceInfo(
                     balance = credits?.let { optInt(it, "remaining") } ?: optInt(root, "balance") ?: 0,
                     usage = credits?.let { optInt(it, "used") } ?: optInt(root, "usage") ?: 0,
-                    nextReset = firstNonBlankString(root, "nextReset", "next_reset_at"),
+                    nextReset = credits?.let { optEpochMillisAsIso(it, "nextResetAt") }
+                        ?: firstNonBlankString(root, "nextReset", "next_reset_at"),
                     unlimited = credits?.let { optBoolean(it, "unlimited") } ?: false,
                 )
             } catch (_: Exception) {
                 null
             }
+        }
+
+        private fun findEntitlement(root: JSONObject, key: String): JSONObject? {
+            val entitlements = root.optJSONArray("entitlements") ?: return null
+            return (0 until entitlements.length())
+                .mapNotNull { entitlements.optJSONObject(it) }
+                .firstOrNull { it.optString("key") == key }
+        }
+
+        private fun optEpochMillisAsIso(json: JSONObject, key: String): String? {
+            if (!json.has(key) || json.isNull(key)) return null
+            val millis = json.optLong(key, 0L).takeIf { it > 0 } ?: return null
+            return Instant.ofEpochMilli(millis).toString()
         }
 
         private fun firstNonBlankString(json: JSONObject, vararg keys: String): String? {
