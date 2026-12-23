@@ -232,9 +232,7 @@ class ApiHandlerTest {
         } returns TextInputResult.AcceptedUnverified
 
         assertEquals(
-            ApiResponse.Error(
-                "input accepted via IME but could not be verified; fallback skipped",
-            ),
+            ApiResponse.Success("input accepted via IME, not verified (clear=true)"),
             handler.keyboardInput("encoded", clear = true),
         )
         verify(exactly = 0) { stateRepo.inputText(any(), any()) }
@@ -250,9 +248,7 @@ class ApiHandlerTest {
         } returns TextInputResult.AcceptedUnverified
 
         assertEquals(
-            ApiResponse.Error(
-                "input accepted via IME but could not be verified; fallback skipped",
-            ),
+            ApiResponse.Success("input accepted via IME, not verified (clear=false)"),
             handler.keyboardInput("encoded", clear = false),
         )
         verify(exactly = 0) { stateRepo.inputText(any(), any()) }
