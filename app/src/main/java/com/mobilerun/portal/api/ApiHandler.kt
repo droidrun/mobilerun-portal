@@ -402,9 +402,7 @@ class ApiHandler(
                     return ApiResponse.Success("input done via IME (clear=$clear)")
                 }
                 TextInputResult.AcceptedUnverified -> {
-                    return ApiResponse.Error(
-                        "input accepted via IME but could not be verified; fallback skipped",
-                    )
+                    return ApiResponse.Success("input accepted via IME, not verified (clear=$clear)")
                 }
                 TextInputResult.CommitOutcomeUnknown -> {
                     return ApiResponse.Error(
